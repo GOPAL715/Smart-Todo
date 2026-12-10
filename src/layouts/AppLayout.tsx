@@ -159,9 +159,15 @@ export function AppLayout() {
   }, []);
 
   // A completed navigation should never leave the drawer covering the new page.
-  useEffect(() => {
+  // Adjusted during render (React's documented pattern for state that must
+  // reset when a value changes) instead of in an effect: the drawer is
+  // already closed in the same render that shows the new route, with no
+  // post-commit flash of it covering the page.
+  const [prevPathname, setPrevPathname] = useState(location.pathname);
+  if (location.pathname !== prevPathname) {
+    setPrevPathname(location.pathname);
     setSidebarOpen(false);
-  }, [location.pathname]);
+  }
 
   const handleSignOut = async () => {
     await signOut();

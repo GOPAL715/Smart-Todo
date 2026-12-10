@@ -76,19 +76,38 @@ export function TaskFormPage() {
   );
   const [loadAttempt, setLoadAttempt] = useState(0);
 
+  // Enter "loading" in the same render that starts a new load (mount in edit
+  // mode, navigating to a different task, or pressing retry) rather than in
+  // the load effect after commit. The effect below then only performs the
+  // fetch; its completions set "ready"/"notfound"/"failed" asynchronously.
+  const [prevLoadKey, setPrevLoadKey] = useState<string | null>(null);
+  const loadKey = `${id ?? ""}:${isEdit}:${loadAttempt}`;
+  if (loadKey !== prevLoadKey) {
+    setPrevLoadKey(loadKey);
+    if (isEdit) setLoadState("loading");
+  }
+
   /** Saving an edit is unsafe until the existing tags are known. */
   const tagsAreSafeToSave = !isEdit || loadState === "ready";
   const isLoadingTask = isEdit && (loadState === "loading" || loadState === "idle");
 
-  useEffect(() => {
+  // Default the date for a new task, and re-default it if the timezone
+  // changes under the form (e.g. the profile arrives after first render).
+  // Adjusted during render — React's documented pattern for state that must
+  // reset when a value changes — instead of an effect, so the field is
+  // correct in the same render. A manually edited date is untouched: this
+  // only runs when the edit-mode/timezone context itself changes.
+  const [prevDateContext, setPrevDateContext] = useState<string | null>(null);
+  const dateContext = `${isEdit ? "edit" : "new"}:${userTimezone}`;
+  if (dateContext !== prevDateContext) {
+    setPrevDateContext(dateContext);
     if (!isEdit) setTaskDate(localDateStr(new Date(), userTimezone));
-  }, [isEdit, userTimezone]);
+  }
 
   useEffect(() => {
     if (!isEdit || !id) return;
 
     let cancelled = false;
-    setLoadState("loading");
 
     (async () => {
       try {

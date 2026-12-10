@@ -312,7 +312,7 @@ browser-visible variable.
 
 ```bash
 # local vs remote, and any pending migrations
-npx supabase@2.117.0 migration list --linked
+npx supabase@3.5.0 migration list --linked
 
 # applied migrations (SQL Editor)
 SELECT version, name, inserted_at::date

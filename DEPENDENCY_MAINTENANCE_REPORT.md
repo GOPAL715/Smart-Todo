@@ -1,33 +1,200 @@
 # Smart Todo Task Management Dependency Maintenance Report
 
-This report is intentionally separate from the production correction phase. No dependency versions were changed, no `npm audit fix` was run, and no upgrades were applied.
+## Phase 1 — safe within-major updates (completed locally, branch `chore/upgrade-phase-1`)
 
-## Current state
+All packages were updated to the latest release permitted by the existing semver
+ranges in `package.json` (`npm update`). No major version was crossed.
+`npm outdated` now reports `current == wanted` for every direct dependency; the
+only remaining entries are the deliberate majors tracked in Phases 2–3 below.
 
-| Package | Current | Recommended maintenance target | Risk |
+| Package | Before | After (Phase 1) | Notes |
 |---|---:|---:|---|
-| `vite` | 5.4.8 | Latest compatible 5.x maintenance release first | Medium; test dev server, Windows file handling, PWA build, and Vercel output |
-| `postcss` | 8.4.47 | Latest compatible 8.x maintenance release | Medium; test CSS processing and source-map behavior |
-| `@supabase/supabase-js` | 2.57.4 | Latest compatible 2.x release | Medium; run auth, RLS, query, and Edge Function smoke tests |
-| `eslint-plugin-react-hooks` | 5.1.0 release candidate | Stable 5.2.x or reviewed newer major | Low/medium; run lint and inspect hook-rule changes |
-| `typescript` | 5.6.3 installed | Latest compatible 5.x release | Medium; run typecheck and build |
-| `typescript-eslint` | 8.8.1 installed | Latest compatible 8.x release | Medium; run lint and typecheck |
-| `@types/react`, `@types/react-dom` | Installed 18.x releases | Latest React 18-compatible type releases | Low |
-| `lucide-react` | 0.446.0 | No urgency; review before any major upgrade | Low |
-| `react` / `react-dom` | 18.3.1 | No change in this phase | High if upgraded to React 19; requires separate compatibility work |
-| `date-fns` / `date-fns-tz` | Installed compatible releases | No change in this phase | Medium; timezone regression tests required for upgrades |
+| `vite` | 5.4.8 | 5.4.21 | Latest 5.x |
+| `postcss` | 8.4.47 | 8.5.34 | Fixes high-severity CSS advisories |
+| `@supabase/supabase-js` | 2.57.4 | 2.120.0 | Latest 2.x. Unpacked size grew (282 KB → 703 KB); main bundle 474 KB → 582 KB minified (139 KB → 166 KB gzip). Monitor in Phase 2 |
+| `eslint-plugin-react-hooks` | 5.1.0 release candidate | 5.2.0 | Release-candidate dependency removed |
+| `typescript` | 5.6.3 | 5.9.3 | Latest 5.x; TypeScript 7 deferred (see Phase 2) |
+| `typescript-eslint` | 8.8.1 | 8.75.0 | Latest 8.x |
+| `@types/react` / `@types/react-dom` | 18.3.11 / 18.3.0 | 18.3.32 / 18.3.7 | Latest React 18-compatible types |
+| `eslint` / `@eslint/js` | 9.12.0 | 9.39.5 | Latest 9.x |
+| `@tanstack/react-query` | 5.103.2 | 5.108.7 | Latest 5.x |
+| `react-router-dom` | 7.18.4 | 7.18.7 | Fixes high-severity React Router advisories |
+| `tailwindcss` | 3.4.17 | 3.4.19 | Latest 3.x; Tailwind 4 is Phase 3b |
+| `@vitejs/plugin-react` | 4.3.2 | 4.7.0 | Latest 4.x (pairs with Vite 8 in Phase 2) |
+| `@types/node` | — (transitive only) | 22.20.7 (explicit devDependency) | The old lockfile carried `@types/node` transitively; the update pruned it and `themeColorScheme.test.ts` (`node:fs`, `process`) failed typecheck. Now declared directly — also a peer requirement for Vite 8 / Vitest 5 |
+| `react` / `react-dom` | 18.3.1 | 18.3.1 | Unchanged — React 19 is Phase 3a |
+| `lucide-react` | 0.446.0 | 0.446.0 | Unchanged — 1.x is Phase 3a |
+| `date-fns` / `date-fns-tz` | 4.4.0 / 3.2.0 | 4.4.0 / 3.2.0 | Already latest |
 
-## Audit findings
+### Audit findings
 
-`npm audit --omit=dev` reported seven transitive/tooling findings: four high, two moderate, and one low. The reported packages include `vite`, `postcss`, `nanoid`, `ws`, `esbuild`, and Babel helpers. These findings require a controlled maintenance change; they were not auto-fixed here.
+`npm audit` improved from **18 vulnerabilities (2 low, 8 moderate, 7 high,
+1 critical)** to **9 (6 moderate, 1 high, 2 critical)**; with `--omit=dev`,
+from 18 to **6**. Phase 1 cleared the production-relevant highs (`postcss`,
+`react-router`, `nanoid`, `ws`, `source-map-js`, `cross-spawn`).
 
-## Required validation for a future dependency PR
+At Phase 1 the remaining findings all required Phase 2 majors and had to not
+be "fixed" with `npm audit fix --force` (it would downgrade `vite-plugin-pwa`
+to 1.1.0). Phase 2 resolved the Vite/Vitest chains; as of Phase 2, `npm audit`
+reports **4 moderate** findings only: `glob <=14.0.5` / `minimatch` via
+`workbox-build@7.4.1` (a dependency of `vite-plugin-pwa`, used at build time
+to generate the service worker — no vulnerable code ships to the browser).
+There is no fixed `workbox-build` release to move to yet; revisit when
+Workbox publishes one.
 
-- `npm run typecheck`
-- `npm run lint`
-- `npm test`
-- `npm run build`
-- Browser smoke test for login, task CRUD, reminders, sharing, recurrence, timezone display, and PWA offline messaging
-- Vercel preview deployment verification
-- Supabase auth/RLS integration test execution
-- Review of generated service worker and manifest changes
+### Phase 1 validation (local, Node 24)
+
+- `npm run typecheck` — pass (after adding explicit `@types/node`)
+- `npm run lint` — pass
+- `npm test` — 641/642 pass; the one failure is the pre-existing flaky
+  5 s timeout in `src/components/lazyRoutes.test.ts` (`TaskListPage resolves
+  to a component`), which passes 9/9 in isolation and failed identically
+  before the upgrade
+- `npm run build` — pass; PWA precache 25 entries (836 KiB, up from 730 KiB —
+  see the `@supabase/supabase-js` size note above)
+- Still required before merge: Vercel preview smoke test (login, task CRUD,
+  reminders, sharing, recurrence, timezone, PWA offline) and CI (`npm ci`
+  from the new lockfile, pgTAP suites)
+
+## Phase 2 — toolchain majors (completed locally, same branch)
+
+| Package | Before | After (Phase 2) | Notes |
+|---|---:|---:|---|
+| `vite` | 5.4.21 | 8.4.2 | Rolldown-based; build ~2s (was ~5s) |
+| `@vitejs/plugin-react` | 4.7.0 | 6.3.1 | Requires Vite ^8; Oxc transform by default |
+| `vitest` | 3.2.7 | 5.1.2 | Requires Vite ^6.4/^7/^8 and Node ^22.12/^24 |
+| `vite-plugin-pwa` | 1.3.0 | 2.0.0 | Generated `sw.js` verified equivalent: same precache entries, fonts `CacheFirst`, Supabase `NetworkOnly`, `/api` navigate denylist |
+| `eslint` / `@eslint/js` | 9.39.5 | 10.16.0 / 10.0.1 | Flat config unchanged |
+| `eslint-plugin-react-hooks` | 5.2.0 | 7.1.1 | New Compiler rules (see below) |
+| `eslint-plugin-react-refresh` | 0.4.26 | 0.5.8 | |
+| `globals` | 15.15.0 | 17.15.0 | |
+| `typescript-eslint` | 8.75.0 | 8.75.0 | Unchanged; its peer range (`typescript >=4.8.4 <6.1.0`, `eslint ^10`) confirms holding TypeScript at 5.9 |
+
+Node floor raised: CI now uses Node 22 (`.github/workflows/ci.yml`, both
+jobs) and `.nvmrc` pins `22`, because Vite 8 requires `^20.19 || >=22.12`
+and Vitest 5 requires `^22.12 || ^24`.
+
+### New lint rules adopted, not suppressed
+
+`eslint-plugin-react-hooks` 7's recommended set includes the React Compiler
+rules `set-state-in-effect` and `refs`. They flagged 5 sites in 4 files; all
+were fixed using React's documented replacement patterns rather than by
+disabling rules:
+
+- `src/hooks/useDismissable.ts` — latest-callback ref now updated in an
+  effect instead of during render (`react-hooks/refs`).
+- `src/layouts/AppLayout.tsx` — mobile drawer closes during render when the
+  pathname changes (state-adjustment pattern), replacing the effect.
+- `src/pages/SettingsPage.tsx` — timezone selection syncs during render when
+  the profile value changes, replacing the effect.
+- `src/pages/TaskFormPage.tsx` — new-task date default and the edit-load
+  `"loading"` state are entered during render when their context key
+  (edit mode/timezone; task id/attempt) changes, replacing two effects.
+  Manual edits are unaffected: adjustments run only when the context changes.
+
+### Phase 2 validation (local, Node 24)
+
+- `npm ci` from the new lockfile — pass
+- `npm run typecheck` — pass
+- `npm run lint` — pass (0 problems under ESLint 10 + Compiler rules)
+- `npm test` — **642/642 pass** under Vitest 5 (the previously flaky
+  `lazyRoutes.test.ts` timeout did not recur)
+- `npm run build` — pass; main chunk 555 KB minified / 158 KB gzip,
+  PWA precache 25 entries, service-worker rules verified in `dist/sw.js`
+- `npm audit` — 4 moderate (`glob`/`minimatch` via build-time `workbox-build`, see above)
+- `npm outdated` — only Phase 3 majors remain (`react`/`react-dom` 19,
+  `@types/react(-dom)` 19, `lucide-react` 1.x, `tailwindcss` 4,
+  `typescript` 7 held, `@types/node` 22 held for the CI Node 22 line)
+- Still required before merge: CI on Node 22 and a Vercel preview smoke test
+
+## Phase 3a — React 19 (completed locally, same branch)
+
+| Package | Before | After (Phase 3a) | Notes |
+|---|---:|---:|---|
+| `react` / `react-dom` | 18.3.1 | 19.3.1 | Single deduped copy across Router/Query/lucide |
+| `@types/react` / `@types/react-dom` | 18.3.32 / 18.3.7 | 19.3.3 / 19.3.0 | Typecheck passes unchanged — no `defaultProps`/`propTypes`/global `JSX` namespace usage in the codebase |
+| `lucide-react` | 0.446.0 | 1.89.0 | All 16 import sites compile unchanged; the pre-rename aliases the app uses (`AlertTriangle`, `CheckCircle2`, `XCircle`, `Edit`, `Trash2`) are still exported in 1.89 |
+
+No application source changes were required. Validation (local, Node 24):
+`npm run typecheck`, `npm run lint`, and `npm test` (**642/642**) pass;
+`npm run build` passes with main chunk 637 KB minified / 182 KB gzip
+(React 19 is larger; `sideEffects: false` tree-shaking in lucide is intact).
+`npm outdated` now lists only Tailwind 4 (Phase 3b), held `typescript` 7,
+and held `@types/node` 22.
+
+## Phase 3b — Tailwind 4 (completed locally, same branch)
+
+| Package | Before | After (Phase 3b) | Notes |
+|---|---:|---:|---|
+| `tailwindcss` | 3.4.19 | 4.3.5 | CSS-first configuration |
+| `@tailwindcss/postcss` | — | 4.3.5 (new) | Replaces the v3 PostCSS plugin |
+| `autoprefixer` | 10.7.1 | removed | v4 handles vendor prefixing internally |
+| `postcss` | 8.5.34 | 8.5.34 | Unchanged |
+
+Migration details:
+
+- `tailwind.config.js` deleted; the palette (all 62 hex values verified
+  identical), `--font-sans` (Inter first), and the four `--animate-*` tokens
+  with their `@keyframes` now live in `@theme` in `src/index.css`.
+- Class-based dark mode preserved via
+  `@custom-variant dark (&:where(.dark, .dark *))` (v4 defaults to the
+  media query).
+- v4's changed default border color (gray-200 → currentColor) is restored
+  to the v3 `#e5e7eb` in the base layer, so bare `border` utilities render
+  as before; explicit border colors still win (utilities layer).
+- The shared `.btn` base became a `@utility btn`, because v4's `@apply`
+  cannot reference component-layer classes and the markup uses
+  `btn-primary`/`btn-secondary`/`btn-danger`/`btn-ghost` without `btn`.
+  All other component classes (`.input`, `.card`, `.badge`, `.label`) are
+  unchanged. The `color-scheme`/`html.dark` picker rules are byte-identical.
+
+CSS bundle grew slightly under v4 (36.7 KB → 44.3 KB minified), as expected
+from v4's `@property` registrations.
+
+Validation (local, Node 24): `npm ci`, `npm run typecheck`, `npm run lint`,
+and `npm test` (**642/642**, including `themeColorScheme.test.ts` against the
+new stylesheet) pass; `npm run build` passes. The generated CSS was checked
+for `.btn-primary` (inlined utility styles incl. `display:inline-flex`),
+`animate-fade-in`/`animate-slide-down` + keyframes, dark-variant selectors,
+arbitrary values (`max-h-[70vh]`), and the `color-scheme` rules. A browser
+smoke test against the dev server confirmed both themes compute correctly
+(body `rgb(248,250,252)` light / `rgb(2,6,23)` dark, `color-scheme`
+light/dark following the `.dark` class, Inter font, no console errors);
+the local `.env` holds placeholder Supabase values, so the login form itself
+sits behind the app's "Setup required" notice in this environment — the
+authenticated screens still need the Vercel preview smoke test.
+
+## Phase 4 — backend (completed locally, same branch; redeploy pending)
+
+- `supabase/functions/process-reminders/index.ts`: pinned
+  `npm:@supabase/supabase-js@2.57.4` → `@2.120.0`, matching the frontend.
+  The function only uses `createClient` + `rpc`, both unchanged across
+  2.x. Verified three ways locally: `deno check` passes against 2.120.0
+  types; served on the local stack (Edge Runtime 1.80.0) it returned
+  `200 {"processed":0,…}` for a service-role bearer and `401` for an
+  anon-only call and for a wrong scheduler token (the Vault-token lookup
+  path included). Deployed to the hosted production project on
+  2026-12-10 (`supabase functions deploy process-reminders --yes`):
+  function version 8, `ACTIVE`, `verify_jwt: true`; an unauthenticated
+  probe returns 401 from the gateway JWT check as expected.
+- Supabase CLI pin in CI (`SUPABASE_CLI_VERSION`) and the RUNBOOK updated
+  2.117.0 → 3.5.0. CLI 3 was verified end-to-end locally before bumping:
+  disposable stack started, all 26 migrations applied via `db reset`,
+  pgTAP suites pass (6 files, 86 tests). The CLI prints a `--local`
+  deprecation warning ("will be removed in v4"); the flag still works in
+  v3, so the workflow is unchanged apart from the version.
+- No database migrations were needed or added for any npm upgrade.
+- Unchanged, still manual: the production health monitor's `DATABASE_URL`
+  repository secret (see README) — no code change can arm it.
+
+## Upgrade programme status
+
+All planned phases are committed on `chore/upgrade-phase-1` (one commit per
+phase, plus a test-timeout fix): Phase 1 (within-major updates), Phase 2
+(Vite 8 / Vitest 5 / ESLint 10 / PWA 2, Node 22 CI), Phase 3a (React 19,
+lucide 1.x), Phase 3b (Tailwind 4), and Phase 4 (Edge Function pin, CLI
+3.5.0). The updated Edge Function is deployed to production. Deliberately
+held: TypeScript 7 (`typescript-eslint` requires `<6.1`) and `@types/node`
+22 (matches the CI Node 22 line). Remaining before production: open the PR
+(branch is pushed), CI on Node 22, Vercel preview smoke test, and arming
+the health-monitor secret.
