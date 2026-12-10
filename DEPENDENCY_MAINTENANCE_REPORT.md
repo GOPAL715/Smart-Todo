@@ -203,10 +203,13 @@ Microsoft's side-by-side guidance for the 6.0/7.0 transition:
   (TS 7 dropped automatic `@types` inclusion).
 
 Verified: clean `npm ci`, `tsc` reports 7.0.2 while the API package reports
-6.0.3, typecheck/lint/642 tests/build all pass. `npm ls` flags
-typescript-estree's optional `@typescript/native` peer (it expects a 7.1 dev
-build) as invalid, but installs and gates are unaffected. Simplify this
-split once typescript-eslint supports TS ≥7.1 natively.
+6.0.3, typecheck/lint/642 tests/build all pass. One wrinkle: estree also
+declares an optional `@typescript/native` peer matching only 7.1 dev builds;
+with the 7.0.2 alias present, CI's npm 10 rejected the lockfile as out of
+sync. The `overrides` entry in `package.json` pins that optional peer to
+`npm:typescript@^7.0.2` (the alias already in the tree), which satisfies
+npm 10 and npm 12 `ci` alike (both simulated locally). Simplify this split
+once typescript-eslint supports TS ≥7.1 natively.
 
 ## Upgrade programme status
 
