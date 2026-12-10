@@ -94,6 +94,7 @@ test("skip a recurring occurrence from task detail", async ({ page }) => {
   await expect(page.getByRole("button", { name: /Skip occurrence/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Cancel series/ })).toBeVisible();
 
+  const detailUrl = page.url();
   page.once("dialog", async (dialog) => {
     expect(dialog.message()).toContain("Skip this occurrence");
     await dialog.accept();
@@ -101,7 +102,10 @@ test("skip a recurring occurrence from task detail", async ({ page }) => {
   await page.getByRole("button", { name: /Skip occurrence/ }).click();
 
   await page.waitForURL("**/app/tasks", { timeout: 20_000 });
-  await expect(page.getByText(title)).toHaveCount(0);
+  // The skipped occurrence is cancelled (the All tab still lists it, badged).
+  await page.goto(detailUrl);
+  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  await expect(page.locator(".badge", { hasText: /^cancelled$/i }).first()).toBeVisible();
 });
 
 test("reorder subtasks with the move buttons", async ({ page }) => {
