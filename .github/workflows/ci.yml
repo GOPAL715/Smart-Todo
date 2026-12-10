@@ -136,3 +136,67 @@ jobs:
         if: always()
         continue-on-error: true
         run: npx --yes supabase@${{ env.SUPABASE_CLI_VERSION }} stop --yes
+
+  e2e:
+    name: E2E smoke tests (Playwright)
+    runs-on: ubuntu-latest
+    # Boots the app + a disposable local Supabase stack (same flow as the
+    # pgTAP job), builds the production bundle against it, and clicks
+    # through signup, task creation, timezone persistence and the theme
+    # toggle in a real browser. Never touches a hosted project.
+    timeout-minutes: 20
+
+    env:
+      SUPABASE_CLI_VERSION: '3.5.0'
+      DO_NOT_TRACK: '1'
+      POSTGRES_PORT: '54322'
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Start local Supabase
+        run: npx --yes supabase@${{ env.SUPABASE_CLI_VERSION }} start --yes
+
+      - name: Apply migrations
+        run: npx --yes supabase@${{ env.SUPABASE_CLI_VERSION }} db reset --local --yes
+
+      # The local stack's well-known demo anon key, read from the stack
+      # itself (never a real credential) and baked into the app build by
+      # playwright.config.ts's webServer env.
+      - name: Export local anon key
+        run: echo "E2E_SUPABASE_ANON_KEY=$(npx --yes supabase@${{ env.SUPABASE_CLI_VERSION }} status -o env | sed -n 's/^ANON_KEY="\(.*\)"$/\1/p')" >> "$GITHUB_ENV"
+
+      - name: Run Playwright smoke tests
+        run: npx playwright test
+
+      - name: Upload Playwright traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: test-results/
+          retention-days: 7
+
+      - name: Stop local Supabase
+        if: always()
+        continue-on-error: true
+        run: npx --yes supabase@${{ env.SUPABASE_CLI_VERSION }} stop --yes
