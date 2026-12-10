@@ -21,8 +21,14 @@ export function useDismissable(
   triggerRef?: RefObject<HTMLElement | null>
 ) {
   // Keep the latest callback without re-binding the listener on every render.
+  // Updated in an effect (run after every render) rather than during render:
+  // refs must not be written while rendering. This effect is declared before
+  // the listener effect below, so on the render that opens the surface the
+  // ref is refreshed before the listener is attached in the same commit.
   const dismissRef = useRef(onDismiss);
-  dismissRef.current = onDismiss;
+  useEffect(() => {
+    dismissRef.current = onDismiss;
+  });
 
   useEffect(() => {
     if (!isOpen) return;

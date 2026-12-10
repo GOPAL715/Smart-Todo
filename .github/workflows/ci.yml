@@ -41,13 +41,12 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Node.js
-        # Node 20 LTS. Chosen because it satisfies every engine constraint in
-        # the dependency tree: vite ^18 || >=20, vitest ^18 || ^20 || >=22,
-        # eslint ^18.18 || ^20.9 || >=21.1, typescript >=14.17. Pinned to a
-        # major so CI resolves the latest 20.x LTS patch.
+        # Node 22 LTS. Vite 8 requires ^20.19.0 || >=22.12.0 and Vitest 5
+        # requires ^22.12.0 || ^24.0.0, so CI tracks the latest 22.x LTS
+        # patch. Pinned to a major so setup-node resolves it.
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           # Caches the npm download cache keyed on package-lock.json. This only
           # speeds up downloads; `npm ci` below still installs strictly the
           # versions in the lockfile, so a stale cache cannot change results.
@@ -100,12 +99,12 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Node.js
-        # Same Node 20 LTS as the application job, for the npx-installed CLI.
+        # Same Node 22 LTS as the application job, for the npx-installed CLI.
         # No `cache: npm` here: this job never runs `npm ci`, so there is no
         # lockfile install to accelerate and no cache to go stale.
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       # Starts a DISPOSABLE local Supabase stack: a throwaway Postgres container
       # on this ephemeral runner. It is never linked to a remote project, needs

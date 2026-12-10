@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuthContext";
 import { useTheme } from "@/hooks/useThemeContext";
@@ -38,9 +38,18 @@ export function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ tone: "success" | "error"; text: string } | null>(null);
 
-  useEffect(() => {
-    if (profile?.timezone) setSelected(profile.timezone);
-  }, [profile?.timezone]);
+  // Keep the editable selection in sync when the profile's timezone arrives
+  // or changes (including after a save updates the profile). Adjusted during
+  // render — React's documented pattern for this — instead of an effect, so
+  // the selection is correct in the same render rather than one commit later.
+  // A manual selection is untouched: this only runs when the profile value
+  // itself changes.
+  const profileTimezone = profile?.timezone;
+  const [prevProfileTimezone, setPrevProfileTimezone] = useState(profileTimezone);
+  if (profileTimezone !== prevProfileTimezone) {
+    setPrevProfileTimezone(profileTimezone);
+    if (profileTimezone) setSelected(profileTimezone);
+  }
 
   const zones = useMemo(() => {
     const q = search.trim().toLowerCase();

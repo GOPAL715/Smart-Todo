@@ -33,12 +33,14 @@ only remaining entries are the deliberate majors tracked in Phases 2–3 below.
 from 18 to **6**. Phase 1 cleared the production-relevant highs (`postcss`,
 `react-router`, `nanoid`, `ws`, `source-map-js`, `cross-spawn`).
 
-The remaining findings all require Phase 2 majors and must not be "fixed" with
-`npm audit fix --force` (it would downgrade `vite-plugin-pwa` to 1.1.0):
-
-- `esbuild <=0.24.2` via `vite <=6.4.3` → fixed by Vite 8
-- `tinypool` (critical) and `@vitest/mocker` via `vitest` → fixed by Vitest 5
-- `glob` / `minimatch` via `workbox-build` (`vite-plugin-pwa`) → addressed in the Phase 2 PWA review
+At Phase 1 the remaining findings all required Phase 2 majors and had to not
+be "fixed" with `npm audit fix --force` (it would downgrade `vite-plugin-pwa`
+to 1.1.0). Phase 2 resolved the Vite/Vitest chains; as of Phase 2, `npm audit`
+reports **4 moderate** findings only: `glob <=14.0.5` / `minimatch` via
+`workbox-build@7.4.1` (a dependency of `vite-plugin-pwa`, used at build time
+to generate the service worker — no vulnerable code ships to the browser).
+There is no fixed `workbox-build` release to move to yet; revisit when
+Workbox publishes one.
 
 ### Phase 1 validation (local, Node 24)
 
@@ -54,13 +56,58 @@ The remaining findings all require Phase 2 majors and must not be "fixed" with
   reminders, sharing, recurrence, timezone, PWA offline) and CI (`npm ci`
   from the new lockfile, pgTAP suites)
 
-## Remaining phases
+## Phase 2 — toolchain majors (completed locally, same branch)
 
-- **Phase 2 — toolchain majors:** Vite 8 + `@vitejs/plugin-react` 6,
-  Vitest 5, `vite-plugin-pwa` 2, ESLint 10, `globals` 17,
-  `eslint-plugin-react-hooks` 7. Requires Node `^20.19 || >=22.12` —
-  bump CI from Node 20 to 22 LTS first. Hold TypeScript at 5.9 until
-  `typescript-eslint` support for TypeScript 7 is verified.
+| Package | Before | After (Phase 2) | Notes |
+|---|---:|---:|---|
+| `vite` | 5.4.21 | 8.4.2 | Rolldown-based; build ~2s (was ~5s) |
+| `@vitejs/plugin-react` | 4.7.0 | 6.3.1 | Requires Vite ^8; Oxc transform by default |
+| `vitest` | 3.2.7 | 5.1.2 | Requires Vite ^6.4/^7/^8 and Node ^22.12/^24 |
+| `vite-plugin-pwa` | 1.3.0 | 2.0.0 | Generated `sw.js` verified equivalent: same precache entries, fonts `CacheFirst`, Supabase `NetworkOnly`, `/api` navigate denylist |
+| `eslint` / `@eslint/js` | 9.39.5 | 10.16.0 / 10.0.1 | Flat config unchanged |
+| `eslint-plugin-react-hooks` | 5.2.0 | 7.1.1 | New Compiler rules (see below) |
+| `eslint-plugin-react-refresh` | 0.4.26 | 0.5.8 | |
+| `globals` | 15.15.0 | 17.15.0 | |
+| `typescript-eslint` | 8.75.0 | 8.75.0 | Unchanged; its peer range (`typescript >=4.8.4 <6.1.0`, `eslint ^10`) confirms holding TypeScript at 5.9 |
+
+Node floor raised: CI now uses Node 22 (`.github/workflows/ci.yml`, both
+jobs) and `.nvmrc` pins `22`, because Vite 8 requires `^20.19 || >=22.12`
+and Vitest 5 requires `^22.12 || ^24`.
+
+### New lint rules adopted, not suppressed
+
+`eslint-plugin-react-hooks` 7's recommended set includes the React Compiler
+rules `set-state-in-effect` and `refs`. They flagged 5 sites in 4 files; all
+were fixed using React's documented replacement patterns rather than by
+disabling rules:
+
+- `src/hooks/useDismissable.ts` — latest-callback ref now updated in an
+  effect instead of during render (`react-hooks/refs`).
+- `src/layouts/AppLayout.tsx` — mobile drawer closes during render when the
+  pathname changes (state-adjustment pattern), replacing the effect.
+- `src/pages/SettingsPage.tsx` — timezone selection syncs during render when
+  the profile value changes, replacing the effect.
+- `src/pages/TaskFormPage.tsx` — new-task date default and the edit-load
+  `"loading"` state are entered during render when their context key
+  (edit mode/timezone; task id/attempt) changes, replacing two effects.
+  Manual edits are unaffected: adjustments run only when the context changes.
+
+### Phase 2 validation (local, Node 24)
+
+- `npm ci` from the new lockfile — pass
+- `npm run typecheck` — pass
+- `npm run lint` — pass (0 problems under ESLint 10 + Compiler rules)
+- `npm test` — **642/642 pass** under Vitest 5 (the previously flaky
+  `lazyRoutes.test.ts` timeout did not recur)
+- `npm run build` — pass; main chunk 555 KB minified / 158 KB gzip,
+  PWA precache 25 entries, service-worker rules verified in `dist/sw.js`
+- `npm audit` — 4 moderate (`glob`/`minimatch` via build-time `workbox-build`, see above)
+- `npm outdated` — only Phase 3 majors remain (`react`/`react-dom` 19,
+  `@types/react(-dom)` 19, `lucide-react` 1.x, `tailwindcss` 4,
+  `typescript` 7 held, `@types/node` 22 held for the CI Node 22 line)
+- Still required before merge: CI on Node 22 and a Vercel preview smoke test
+
+## Remaining phases
 - **Phase 3a — React 19:** `react`/`react-dom` 19, `@types/react(-dom)` 19,
   `lucide-react` 1.x. React Router v7 and TanStack Query v5 already support it.
 - **Phase 3b — Tailwind 4:** CSS-first config (`@theme`, `@custom-variant`
