@@ -232,6 +232,12 @@ Access control is enforced in the database, not in the interface:
   actually withhold data, and they hold independently of the guard.
 - **Session lifetime** — signing out clears the stored session so the application no
   longer holds a usable credential, and protected pages redirect again.
+- **Response headers** (`vercel.json`) — `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`,
+  and a `Permissions-Policy` denying camera/microphone/geolocation, plus
+  revalidation caching for `/sw.js` and immutable caching for hashed assets.
+  RLS policies use `(select auth.uid())` initplan form (migration 029) so
+  the auth check evaluates once per query instead of per row.
 - **Production monitoring credentials** — the health-check workflow reaches the database
   with server-side credentials held in repository secrets. The browser bundle contains
   only the publishable/anon project key; no service-role key, database connection string,
@@ -489,10 +495,20 @@ The service-role key and the scheduler token are **never** browser variables. Se
 
 ### Required manual configuration
 
-Password strength is enforced by the hosted Supabase Auth settings, not by this
-repository. In the Supabase dashboard under **Authentication → Providers → Email**:
+The Auth **Site URL** (`https://smart-todo-murex.vercel.app`) and redirect
+allowlist (`/reset-password` on the production origin plus the local dev
+origins) were applied to the hosted project via `supabase config push`
+after a `config pull` (2026-12-10 security re-audit) — the committed
+`supabase/config.toml` is intentionally minimal, and pushing it alone
+would reset those settings; see the warning comment in that file.
 
-1. Raise the **minimum password length** from the default 6 to at least 10 characters.
+Password strength additionally lives in the hosted Supabase Auth settings,
+which the CLI config schema does not expose. In the Supabase dashboard
+under **Authentication → Providers → Email** (still to do):
+
+1. Raise the **minimum password length** from the default 6 to 10 characters
+   (the app's own policy in `src/utils/passwordPolicy.ts` is also 10, so the
+   client never accepts a password the server would reject).
 2. Enable **leaked password protection** (HaveIBeenPwned check) so credentials known to
    be breached are rejected at sign-up and password change.
 
