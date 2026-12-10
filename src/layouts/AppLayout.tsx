@@ -184,7 +184,7 @@ export function AppLayout() {
   ];
 
   return (
-    <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950 flex">
+    <div className="app-shell min-h-screen bg-neutral-50 dark:bg-neutral-950 flex">
       {/*
         Skip to main content.
 
