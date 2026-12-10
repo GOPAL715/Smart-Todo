@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { captureException } from "@/utils/sentry";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -15,9 +16,9 @@ interface ErrorBoundaryState {
  * Scope notes:
  * - No stack traces or raw error text reach the user. `getDerivedStateFromError`
  *   stores only a boolean, so the message cannot leak internals.
- * - Diagnostics go to the console, and only outside production. Development
- *   builds also record the component stack, which is what makes the error
- *   actionable locally. Nothing is sent anywhere.
+ * - Diagnostics go to the console in development (with the component
+ *   stack). When VITE_SENTRY_DSN is configured, the error is also reported
+ *   to Sentry via utils/sentry; otherwise nothing leaves the browser.
  * - It is a class component because `getDerivedStateFromError` and
  *   `componentDidCatch` have no hook equivalent.
  * - The boundary is stateless with respect to auth and routing: it neither
@@ -31,6 +32,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
+    captureException(error, { componentStack: info.componentStack ?? undefined });
     if (import.meta.env.DEV) {
       console.error("Unhandled application error:", error);
       console.error("Component stack:", info.componentStack);
