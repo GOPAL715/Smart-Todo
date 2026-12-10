@@ -78,6 +78,36 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    // Split stable vendor code into long-lived chunks. App code changes on
+    // almost every deploy; React/Supabase/Router versions rarely do, so
+    // returning visitors keep those chunks cached across releases instead
+    // of re-downloading one ~640 KB bundle each time. Priorities decide
+    // overlap (e.g. react-dom's scheduler belongs to vendor-react).
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-react',
+              test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+              priority: 30,
+            },
+            {
+              name: 'vendor-supabase',
+              test: /node_modules[\\/]@supabase[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'vendor-router',
+              test: /node_modules[\\/](react-router|react-router-dom)[\\/]/,
+              priority: 10,
+            },
+          ],
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
