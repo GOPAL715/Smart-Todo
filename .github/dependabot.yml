@@ -20,6 +20,11 @@ updates:
       # once typescript-eslint supports TS >= 7.1 natively.
       - dependency-name: "typescript"
         versions: [">=7.0.0"]
+      # Edge Runtime (Deno) crashes on web-push v4's ESM entry (502 in
+      # local serve); the sender in process-reminders is pinned to 3.6.7.
+      # Revisit when the runtime loads v4 cleanly.
+      - dependency-name: "web-push"
+        versions: [">=4.0.0"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
