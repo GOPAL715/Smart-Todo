@@ -194,6 +194,33 @@ test("drag a task to another calendar day reschedules it", async ({ page }) => {
   await expect(page.getByText(title).first()).toBeVisible({ timeout: 20_000 });
 });
 
+test("calendar week and day views show the task", async ({ page }) => {
+  await signUp(page, uniqueEmail());
+
+  const title = `Views check ${Date.now()}`;
+  await page.getByRole("link", { name: /New Task/ }).first().click();
+  await page.waitForURL("**/app/tasks/new");
+  await page.getByLabel("Title", { exact: true }).fill(title);
+  await page.getByRole("button", { name: /Create Task/ }).click();
+  await expect(page.getByText(title).first()).toBeVisible({ timeout: 20_000 });
+
+  await page.goto("/app/calendar");
+
+  await page.getByRole("button", { name: /^week$/i }).click();
+  await expect(page.getByText(title).first()).toBeVisible({ timeout: 20_000 });
+
+  const now = new Date();
+  const todayLabel = `${now.getDate()} ${now.toLocaleString("en-US", { month: "long" })} ${now.getFullYear()}`;
+  await page.getByRole("button", { name: /^day$/i }).click();
+  await expect(page.getByRole("heading", { name: todayLabel })).toBeVisible();
+  await expect(page.getByText(title).first()).toBeVisible();
+
+  await page.getByRole("button", { name: /^month$/i }).click();
+  await expect(
+    page.getByRole("button", { name: new RegExp(`^${todayLabel},`) }),
+  ).toBeVisible();
+});
+
 test("production service worker registers (push-capable build)", async ({ page }) => {
   await page.goto("/login");
   const scriptUrl = await page.evaluate(async () => {
