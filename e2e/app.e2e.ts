@@ -153,6 +153,16 @@ test("drag a task to another calendar day reschedules it", async ({ page }) => {
   tomorrow.setDate(tomorrow.getDate() + 1);
   const tomorrowLabel = `${tomorrow.getDate()} ${tomorrow.toLocaleString("en-US", { month: "long" })} ${tomorrow.getFullYear()}`;
 
+  // Wait for the calendar query to land the task in the selected-day list
+  // (the drag source) before dispatching synthetic drag events — on a slow
+  // runner the list is still empty immediately after navigation.
+  await expect(
+    page.locator('a[draggable="true"]').filter({ hasText: title }).first(),
+  ).toBeVisible({ timeout: 20_000 });
+  await expect(
+    page.getByRole("button", { name: new RegExp(`^${tomorrowLabel},`) }),
+  ).toBeVisible();
+
   await page.evaluate(
     ({ taskTitle, label }) => {
       const source = [...document.querySelectorAll('a[draggable="true"]')].find((a) =>
