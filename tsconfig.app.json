@@ -3,6 +3,9 @@
     "target": "ES2020",
     "useDefineForClassFields": true,
     "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    /* TypeScript 7 no longer auto-includes @types packages; the node:test
+       file (themeColorScheme.test.ts) needs Node globals explicitly. */
+    "types": ["node"],
     "module": "ESNext",
     "skipLibCheck": true,
 
@@ -14,10 +17,10 @@
     "noEmit": true,
     "jsx": "react-jsx",
 
-    /* Path alias — depth-invariant imports for src (@/foo === src/foo from any file) */
-    "baseUrl": ".",
+    /* Path alias — depth-invariant imports for src (@/foo === src/foo from any file).
+       TypeScript 7 removed `baseUrl`; paths are relative to this tsconfig. */
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["./src/*"]
     },
 
     /* Linting */

@@ -187,6 +187,27 @@ authenticated screens still need the Vercel preview smoke test.
 - Unchanged, still manual: the production health monitor's `DATABASE_URL`
   repository secret (see README) — no code change can arm it.
 
+## TypeScript 7 — side-by-side with the TS 6 API
+
+`typescript-eslint` 8.75 hard-fails on TypeScript 7.0 (peer `<6.1.0`; TS 7
+ships no JS API — upstream support is tracked for TS ≥7.1). Following
+Microsoft's side-by-side guidance for the 6.0/7.0 transition:
+
+- The `typescript` devDependency is now `^6.0.3` — the last release line
+  shipping the JS compiler API that typescript-eslint consumes (its peer
+  range is satisfied).
+- `@typescript/native` (`npm:typescript@^7.0.2`) provides the `tsc` binary,
+  so `npm run typecheck` runs the native TS 7 compiler.
+- `tsconfig.app.json`: removed `baseUrl` (deleted in TS 7; `paths` are now
+  `./src/*`, relative to the tsconfig) and added explicit `"types": ["node"]`
+  (TS 7 dropped automatic `@types` inclusion).
+
+Verified: clean `npm ci`, `tsc` reports 7.0.2 while the API package reports
+6.0.3, typecheck/lint/642 tests/build all pass. `npm ls` flags
+typescript-estree's optional `@typescript/native` peer (it expects a 7.1 dev
+build) as invalid, but installs and gates are unaffected. Simplify this
+split once typescript-eslint supports TS ≥7.1 natively.
+
 ## Upgrade programme status
 
 All planned phases are committed on `chore/upgrade-phase-1` (one commit per
@@ -194,7 +215,8 @@ phase, plus a test-timeout fix): Phase 1 (within-major updates), Phase 2
 (Vite 8 / Vitest 5 / ESLint 10 / PWA 2, Node 22 CI), Phase 3a (React 19,
 lucide 1.x), Phase 3b (Tailwind 4), and Phase 4 (Edge Function pin, CLI
 3.5.0). The updated Edge Function is deployed to production. Deliberately
-held: TypeScript 7 (`typescript-eslint` requires `<6.1`) and `@types/node`
-22 (matches the CI Node 22 line). Remaining before production: open the PR
+held: `@types/node` 22 (matches the CI Node 22 line). TypeScript itself is
+on 7.0.2 via the side-by-side TS 6 API arrangement described above.
+Remaining before production: open the PR
 (branch is pushed), CI on Node 22, Vercel preview smoke test, and arming
 the health-monitor secret.
