@@ -491,6 +491,12 @@ Optional, for Web Push (Settings → Browser notifications):
   alongside `VAPID_PUBLIC_KEY` and `VAPID_SUBJECT`), set via
   `supabase secrets set` — never in this repo or the frontend bundle.
 
+Optional error tracking (Sentry, off unless configured):
+- `VITE_SENTRY_DSN` in the hosting provider's env enables browser error
+  reporting (lazy-loaded, errors only, no tracing/PII by default)
+- `SENTRY_DSN` as a Supabase Edge Function secret enables the same
+  reporting from `process-reminders`. Both are inert when unset.
+
 Optional, for email reminders (Settings → Notifications → Email reminders):
 - `RESEND_API_KEY` and `RESEND_FROM` (e.g. `Smart Todo <reminders@yourdomain>`)
   as Supabase Edge Function secrets — never frontend env vars. Sending is

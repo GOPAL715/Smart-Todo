@@ -4,6 +4,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 import webPush from "npm:web-push@3.6.7";
 import { corsHeadersFor, isAllowedOrigin } from "./cors.ts";
 import { sendReminderDigest } from "./email.ts";
+import { reportToSentry } from "./sentry.ts";
 
 function jsonResponse(body: unknown, status: number, origin: string | null): Response {
   return new Response(JSON.stringify(body), {
@@ -242,6 +243,7 @@ Deno.serve(async (req: Request) => {
     if (error) {
       // Log the detail server-side; never return backend error text to a caller.
       console.error("process-reminders: rpc failed:", error.message);
+      await reportToSentry(Deno.env.get("SENTRY_DSN"), `process_all_due_reminders failed: ${error.message}`, "rpc");
       return jsonResponse({ error: "Internal error" }, 500, origin);
     }
 
@@ -250,11 +252,21 @@ Deno.serve(async (req: Request) => {
       await fanOutPush(supabase, tickStartedAt);
     } catch (err) {
       console.error("process-reminders: push fan-out failed:", err);
+      await reportToSentry(
+        Deno.env.get("SENTRY_DSN"),
+        err instanceof Error ? err.message : String(err),
+        "push-fanout",
+      );
     }
 
     return jsonResponse(data, 200, origin);
   } catch (err) {
     console.error("process-reminders: unhandled error:", err);
+    await reportToSentry(
+      Deno.env.get("SENTRY_DSN"),
+      err instanceof Error ? err.message : String(err),
+      "unhandled",
+    );
     return jsonResponse({ error: "Internal error" }, 500, origin);
   }
 });
