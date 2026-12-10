@@ -8,6 +8,7 @@ import { requiresEmailVerification, type SignUpResult } from "@/utils/signUpFlow
 import {
   fetchProfile,
   nextProfileState,
+  updateProfileEmailNotifications as persistEmailNotifications,
   updateProfileTimezone as persistTimezone,
   type ProfileResult,
 } from "@/services/profileService";
@@ -213,6 +214,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [applyProfileResult, session]
   );
 
+  /** Same write-and-fold pattern as the timezone update, for the email opt-in. */
+  const updateProfileEmailNotifications = useCallback(
+    async (enabled: boolean): Promise<ProfileResult> => {
+      const userId = session?.user?.id;
+      if (!userId) return NOT_SIGNED_IN;
+
+      const result = await persistEmailNotifications(userId, enabled);
+      applyProfileResult(result);
+      return result;
+    },
+    [applyProfileResult, session]
+  );
+
   /**
    * Emails a recovery link.
    *
@@ -255,6 +269,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     updatePassword,
     refreshProfile,
     updateProfileTimezone,
+    updateProfileEmailNotifications,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

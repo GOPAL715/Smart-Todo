@@ -3,6 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 // compat layer; v4's ESM entry crashed the isolate (502) in local serve.
 import webPush from "npm:web-push@3.6.7";
 import { corsHeadersFor, isAllowedOrigin } from "./cors.ts";
+import { sendReminderDigest } from "./email.ts";
 
 function jsonResponse(body: unknown, status: number, origin: string | null): Response {
   return new Response(JSON.stringify(body), {
@@ -34,24 +35,28 @@ function secureEquals(a: string, b: string): boolean {
 type PushFanoutClient = { from: (table: string) => any };
 
 /**
- * Fan the notifications created by this tick out to Web Push subscriptions.
+ * Fan the notifications created by this tick out to delivery channels.
  *
  * Runs after `process_all_due_reminders()` has committed its in-app
  * notifications: select the rows created since the tick started that have
- * no push stamp yet, send each to its owner's subscriptions, then stamp
- * them. Push is strictly best-effort — failures are logged and never fail
+ * no stamp yet, deliver each channel that is configured, then stamp them.
+ * Delivery is strictly best-effort — failures are logged and never fail
  * the request, because the in-app notification is already the durable
- * record. Endpoints the push service reports as gone (404/410) have their
- * subscription rows deleted. Without VAPID env the whole fan-out is
- * skipped (and nothing is stamped), so deploying this ahead of key
- * configuration is a no-op.
+ * record. Channels: Web Push (VAPID env) and opt-in email digests
+ * (Resend env, profiles.email_notifications = true). With neither
+ * configured the fan-out is skipped entirely, so deploying this ahead of
+ * key configuration is a no-op.
  */
 async function fanOutPush(supabase: PushFanoutClient, sinceIso: string): Promise<void> {
   const vapidPublicKey = Deno.env.get("VAPID_PUBLIC_KEY") ?? "";
   const vapidPrivateKey = Deno.env.get("VAPID_PRIVATE_KEY") ?? "";
   const vapidSubject = Deno.env.get("VAPID_SUBJECT") ?? "mailto:smart-todo@example.invalid";
-  if (!vapidPublicKey || !vapidPrivateKey) {
-    console.log("process-reminders: VAPID keys not configured; skipping push fan-out");
+  const resendApiKey = Deno.env.get("RESEND_API_KEY") ?? "";
+  const resendFrom = Deno.env.get("RESEND_FROM") ?? "";
+  const pushConfigured = Boolean(vapidPublicKey && vapidPrivateKey);
+  const emailConfigured = Boolean(resendApiKey && resendFrom);
+  if (!pushConfigured && !emailConfigured) {
+    console.log("process-reminders: no push/email delivery configured; skipping fan-out");
     return;
   }
 
@@ -62,60 +67,96 @@ async function fanOutPush(supabase: PushFanoutClient, sinceIso: string): Promise
     .is("push_sent_at", null)
     .limit(500);
   if (freshError) {
-    console.error("process-reminders: push fan-out select failed:", freshError.message);
+    console.error("process-reminders: fan-out select failed:", freshError.message);
     return;
   }
   if (!fresh || fresh.length === 0) return;
 
-  webPush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
-
   const userIds = [...new Set(fresh.map((n: { user_id: string }) => n.user_id))];
-  const { data: subscriptions, error: subsError } = await supabase
-    .from("push_subscriptions")
-    .select("endpoint,p256dh,auth,user_id")
-    .in("user_id", userIds);
-  if (subsError) {
-    console.error("process-reminders: push subscription lookup failed:", subsError.message);
-    return;
-  }
 
-  const subsByUser = new Map<string, Array<{ endpoint: string; p256dh: string; auth: string }>>();
-  for (const sub of subscriptions ?? []) {
-    const list = subsByUser.get(sub.user_id) ?? [];
-    list.push({ endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth });
-    subsByUser.set(sub.user_id, list);
-  }
+  if (pushConfigured) {
+    webPush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
 
-  const stale: Array<{ endpoint: string; userId: string }> = [];
-  for (const notification of fresh) {
-    const payload = JSON.stringify({
-      title: notification.title || "Smart Todo reminder",
-      body: notification.message || "You have a task reminder.",
-      url: "/app/dashboard",
-      tag: `ntf-${notification.id}`,
-    });
-    for (const sub of subsByUser.get(notification.user_id) ?? []) {
-      try {
-        await webPush.sendNotification(sub, payload, { TTL: 3600 });
-      } catch (err) {
-        const statusCode = (err as { statusCode?: number }).statusCode;
-        // Endpoint values are bearer-like; never log the full endpoint.
-        console.error(
-          `process-reminders: push send failed (status=${statusCode ?? "unknown"}, user=${notification.user_id})`,
-        );
-        if (statusCode === 404 || statusCode === 410) {
-          stale.push({ endpoint: sub.endpoint, userId: notification.user_id });
+    const { data: subscriptions, error: subsError } = await supabase
+      .from("push_subscriptions")
+      .select("endpoint,p256dh,auth,user_id")
+      .in("user_id", userIds);
+    if (subsError) {
+      console.error("process-reminders: push subscription lookup failed:", subsError.message);
+    } else {
+      const subsByUser = new Map<string, Array<{ endpoint: string; p256dh: string; auth: string }>>();
+      for (const sub of subscriptions ?? []) {
+        const list = subsByUser.get(sub.user_id) ?? [];
+        list.push({ endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth });
+        subsByUser.set(sub.user_id, list);
+      }
+
+      const stale: Array<{ endpoint: string; userId: string }> = [];
+      for (const notification of fresh) {
+        const payload = JSON.stringify({
+          title: notification.title || "Smart Todo reminder",
+          body: notification.message || "You have a task reminder.",
+          url: "/app/dashboard",
+          tag: `ntf-${notification.id}`,
+        });
+        for (const sub of subsByUser.get(notification.user_id) ?? []) {
+          try {
+            await webPush.sendNotification(sub, payload, { TTL: 3600 });
+          } catch (err) {
+            const statusCode = (err as { statusCode?: number }).statusCode;
+            // Endpoint values are bearer-like; never log the full endpoint.
+            console.error(
+              `process-reminders: push send failed (status=${statusCode ?? "unknown"}, user=${notification.user_id})`,
+            );
+            if (statusCode === 404 || statusCode === 410) {
+              stale.push({ endpoint: sub.endpoint, userId: notification.user_id });
+            }
+          }
         }
+      }
+
+      for (const row of stale) {
+        await supabase
+          .from("push_subscriptions")
+          .delete()
+          .eq("user_id", row.userId)
+          .eq("endpoint", row.endpoint);
       }
     }
   }
 
-  for (const row of stale) {
-    await supabase
-      .from("push_subscriptions")
-      .delete()
-      .eq("user_id", row.userId)
-      .eq("endpoint", row.endpoint);
+  if (emailConfigured) {
+    const { data: profiles, error: profilesError } = await supabase
+      .from("profiles")
+      .select("id,email")
+      .in("id", userIds)
+      .eq("email_notifications", true);
+    if (profilesError) {
+      console.error("process-reminders: email recipient lookup failed:", profilesError.message);
+    } else {
+      const byUser = new Map<string, Array<{ title: string; message: string }>>();
+      for (const notification of fresh) {
+        const list = byUser.get(notification.user_id) ?? [];
+        list.push({
+          title: notification.title || "Smart Todo reminder",
+          message: notification.message || "You have a task reminder.",
+        });
+        byUser.set(notification.user_id, list);
+      }
+      for (const profile of profiles ?? []) {
+        const items = byUser.get(profile.id) ?? [];
+        if (items.length === 0 || !profile.email) continue;
+        const ok = await sendReminderDigest({
+          apiKey: resendApiKey,
+          from: resendFrom,
+          to: profile.email,
+          items,
+        });
+        if (!ok) {
+          console.error(`process-reminders: email digest send failed (user=${profile.id})`);
+        }
+      }
+    }
   }
 
   const { error: stampError } = await supabase
@@ -123,7 +164,7 @@ async function fanOutPush(supabase: PushFanoutClient, sinceIso: string): Promise
     .update({ push_sent_at: new Date().toISOString() })
     .in("id", fresh.map((n: { id: string }) => n.id));
   if (stampError) {
-    console.error("process-reminders: push stamp failed:", stampError.message);
+    console.error("process-reminders: fan-out stamp failed:", stampError.message);
   }
 }
 

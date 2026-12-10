@@ -35,6 +35,8 @@ export interface Profile {
   name: string;
   email: string;
   timezone: string;
+  /** Opt-in email reminder digests (migration 030, default false). */
+  email_notifications?: boolean;
   created_at: string;
   updated_at: string;
 }
