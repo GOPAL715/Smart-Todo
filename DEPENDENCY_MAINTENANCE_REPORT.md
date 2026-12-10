@@ -281,6 +281,22 @@ leaked-password protection and set `password_min_length = 10` in the
 dashboard under Authentication → Providers → Email. The advisors
 `auth_leaked_password_protection` WARN clears once done.
 
+## Error tracking (Sentry, opt-in)
+
+- Frontend: `src/utils/sentry.ts` lazy-loads `@sentry/react` only when
+  `VITE_SENTRY_DSN` is present at build time (errors only, no tracing);
+  `ErrorBoundary` reports caught render errors through it. With no DSN
+  the import branch is eliminated at build time — verified: no Sentry
+  chunk in `dist` when unconfigured.
+- Edge Function: pure envelope module
+  (`supabase/functions/process-reminders/sentry.ts`, Vitest-covered)
+  posts to the Sentry ingest API from the RPC-failure, push-fan-out, and
+  unhandled-error paths when the `SENTRY_DSN` secret is set; every
+  failure resolves to a no-op log line, never a failed tick.
+- To activate: create a Sentry project, set `VITE_SENTRY_DSN` in Vercel
+  (Production/Preview) and `SENTRY_DSN` via `supabase secrets set`, then
+  redeploy. DSNs are project identifiers, not credentials.
+
 ## Upgrade programme status
 
 All planned phases are committed on `chore/upgrade-phase-1` (one commit per
