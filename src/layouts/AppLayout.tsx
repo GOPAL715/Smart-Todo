@@ -1,8 +1,9 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuthContext";
+import { useTheme } from "@/hooks/useThemeContext";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Bell, LayoutDashboard, ListTodo, Calendar, LogOut, Plus, CheckCheck, X, Clock, Settings, WifiOff, Menu, AlertTriangle, RotateCw } from "lucide-react";
+import { Bell, LayoutDashboard, ListTodo, Calendar, LogOut, Plus, CheckCheck, X, Clock, Settings, WifiOff, Menu, AlertTriangle, RotateCw, Sun, Moon } from "lucide-react";
 import { listNotificationsPage, getUnreadCount, NOTIFICATION_PAGE_SIZE, markAsRead, markAllAsRead, deleteNotification } from "@/services/notificationService";
 import { usePagedCollection } from "@/hooks/usePagedCollection";
 import { RETRY_LABEL } from "@/utils/retryControl";
@@ -26,6 +27,7 @@ import { getUnreadPollInterval } from "@/utils/dashboardAnalytics";
 
 export function AppLayout() {
   const { profile, user, signOut } = useAuth();
+  const { resolved, setMode } = useTheme();
   const userTimezone = useUserTimezone();
   const isOnline = useOnlineStatus();
   const navigate = useNavigate();
@@ -187,9 +189,9 @@ export function AppLayout() {
         Skip to main content.
 
         Without it a keyboard user tabs past the brand, all four nav items, the
-        profile block, Sign out, New Task and the notification trigger on every
-        page before reaching any content. The link is the first focusable element
-        on the page and is hidden with the standard visually-hidden pattern, so it
+        profile block, Sign out, New Task, the theme toggle and the notification
+        trigger on every page before reaching any content. The link is the
+        first focusable element on the page and is hidden with the standard visually-hidden pattern, so it
         occupies no space and cannot shift the layout until it is focused.
 
         `<main>` carries `id="main-content"`, and navigating to a fragment id
@@ -286,6 +288,22 @@ export function AppLayout() {
             >
               <Plus size={16} />
               <span className="hidden sm:inline">New Task</span>
+            </button>
+
+            {/* Light/dark toggle: one-click explicit theme (persisted by
+                ThemeProvider). Settings → Appearance still offers System. */}
+            <button
+              type="button"
+              onClick={() => setMode(resolved === "dark" ? "light" : "dark")}
+              className="p-2 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              aria-label={resolved === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+              title={resolved === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+            >
+              {resolved === "dark" ? (
+                <Sun size={20} className="text-neutral-600 dark:text-neutral-400" />
+              ) : (
+                <Moon size={20} className="text-neutral-600 dark:text-neutral-400" />
+              )}
             </button>
 
             {/* Notifications */}
