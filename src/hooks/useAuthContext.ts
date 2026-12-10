@@ -66,6 +66,11 @@ export interface AuthContextValue {
    * database returns, so `useUserTimezone()` reports it immediately.
    */
   updateProfileTimezone: (timezone: string) => Promise<ProfileResult>;
+  /**
+   * Persists the opt-in email-reminder preference and updates the
+   * in-memory profile from the returned row (migration 030).
+   */
+  updateProfileEmailNotifications: (enabled: boolean) => Promise<ProfileResult>;
 }
 
 export const AuthContext = createContext<AuthContextValue | undefined>(undefined);

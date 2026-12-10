@@ -54,9 +54,15 @@ test("signup, create task, timezone persists, theme toggle persists", async ({ p
     "true",
   );
 
-  // The browser-notifications section renders on Settings.
+  // The notifications section (push + email opt-in) renders on Settings.
   await expect(
-    page.getByRole("heading", { name: "Browser notifications" }),
+    page.getByRole("heading", { name: "Notifications" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Email reminders" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Enable email reminders" }),
   ).toBeVisible();
 
   // Header theme toggle flips the resolved theme and survives a reload.
