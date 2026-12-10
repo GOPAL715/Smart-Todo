@@ -107,9 +107,22 @@ disabling rules:
   `typescript` 7 held, `@types/node` 22 held for the CI Node 22 line)
 - Still required before merge: CI on Node 22 and a Vercel preview smoke test
 
+## Phase 3a — React 19 (completed locally, same branch)
+
+| Package | Before | After (Phase 3a) | Notes |
+|---|---:|---:|---|
+| `react` / `react-dom` | 18.3.1 | 19.3.1 | Single deduped copy across Router/Query/lucide |
+| `@types/react` / `@types/react-dom` | 18.3.32 / 18.3.7 | 19.3.3 / 19.3.0 | Typecheck passes unchanged — no `defaultProps`/`propTypes`/global `JSX` namespace usage in the codebase |
+| `lucide-react` | 0.446.0 | 1.89.0 | All 16 import sites compile unchanged; the pre-rename aliases the app uses (`AlertTriangle`, `CheckCircle2`, `XCircle`, `Edit`, `Trash2`) are still exported in 1.89 |
+
+No application source changes were required. Validation (local, Node 24):
+`npm run typecheck`, `npm run lint`, and `npm test` (**642/642**) pass;
+`npm run build` passes with main chunk 637 KB minified / 182 KB gzip
+(React 19 is larger; `sideEffects: false` tree-shaking in lucide is intact).
+`npm outdated` now lists only Tailwind 4 (Phase 3b), held `typescript` 7,
+and held `@types/node` 22.
+
 ## Remaining phases
-- **Phase 3a — React 19:** `react`/`react-dom` 19, `@types/react(-dom)` 19,
-  `lucide-react` 1.x. React Router v7 and TanStack Query v5 already support it.
 - **Phase 3b — Tailwind 4:** CSS-first config (`@theme`, `@custom-variant`
   for `darkMode: 'class'`, `@tailwindcss/postcss`). Highest visual risk;
   staying on Tailwind 3.4.19 is also viable.
