@@ -24,6 +24,7 @@ export interface CreateTaskInput {
 export interface UpdateTaskInput extends Partial<CreateTaskInput> {
   status?: TaskStatus;
   timezone?: string;
+  skip_generates_next?: boolean;
 }
 
 interface TaskRow {
@@ -46,6 +47,7 @@ interface TaskRow {
   series_id: string | null;
   schedule_timezone: string | null;
   series_timezone_locked: boolean;
+  skip_generates_next?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -219,6 +221,7 @@ export function buildTaskUpdate(input: UpdateTaskInput): Record<string, unknown>
   if (input.priority !== undefined) updates.priority = input.priority;
   if (input.category !== undefined) updates.category = input.category ?? null;
   if (input.status !== undefined) updates.status = input.status;
+  if (input.skip_generates_next !== undefined) updates.skip_generates_next = input.skip_generates_next;
   if (input.recurrence !== undefined) updates.recurrence = input.recurrence;
   if (input.recurrenceUntil !== undefined) updates.recurrence_until = input.recurrenceUntil;
   if (input.reminderOffsets !== undefined) {
@@ -765,4 +768,14 @@ export async function completeTask(taskId: string): Promise<Task> {
 
 export async function cancelTask(taskId: string): Promise<Task> {
   return updateTask(taskId, { status: "CANCELLED" });
+}
+
+/**
+ * Skip one occurrence of a recurring series without ending it: the row is
+ * cancelled with skip_generates_next set, so the scheduler still generates
+ * the following occurrence when this one's end passes (migration 028).
+ * A plain cancelTask leaves the flag false and ends the series.
+ */
+export async function skipRecurringOccurrence(taskId: string): Promise<Task> {
+  return updateTask(taskId, { status: "CANCELLED", skip_generates_next: true });
 }

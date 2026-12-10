@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { getTask, getTaskReminders, startTask, completeTask, cancelTask, deleteTask } from "@/services/taskService";
+import { getTask, getTaskReminders, startTask, completeTask, cancelTask, skipRecurringOccurrence, deleteTask } from "@/services/taskService";
 import { getTags, createTag, attachTag, detachTag, getTaskTags } from "@/services/tagService";
 import { getSubtasks, createSubtask, updateSubtask, deleteSubtask } from "@/services/subtaskService";
 import { getShareOverview } from "@/services/shareService";
@@ -12,7 +12,7 @@ import { useUserTimezone } from "@/hooks/useUserTimezone";
 import { formatDate, formatTime, formatDateTime, getDurationLabel, REMINDER_LABELS, RECURRENCE_LABELS } from "@/utils/dateTime";
 import { getServiceErrorMessage } from "@/utils/serviceErrors";
 import { getActionErrorMessage } from "@/utils/appError";
-import { ArrowLeft, Play, CheckCircle2, XCircle, Edit, Trash2, Clock, Calendar, Tag as TagIcon, Flag, Bell, Repeat, Users, Plus, Check, Trash2 as TrashIcon } from "lucide-react";
+import { ArrowLeft, Play, CheckCircle2, XCircle, Edit, Trash2, Clock, Calendar, Tag as TagIcon, Flag, Bell, Repeat, Users, Plus, Check, SkipForward, Trash2 as TrashIcon } from "lucide-react";
 import type { TaskPriority, TaskStatus, ReminderType, Tag, Subtask, SharedWithMe } from "@/types";
 
 const PRIORITY_BADGE: Record<TaskPriority, string> = {
@@ -52,6 +52,7 @@ export function TaskDetailPage() {
   const startMutation = useMutation({ mutationFn: () => startTask(id!), onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.taskRoot() }), onError: (e) => setTaskError(getActionErrorMessage(e, "Could not start task.")) });
   const completeMutation = useMutation({ mutationFn: () => completeTask(id!), onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.taskRoot() }), onError: (e) => setTaskError(getActionErrorMessage(e, "Could not complete task.")) });
   const cancelMutation = useMutation({ mutationFn: () => cancelTask(id!), onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.taskRoot() }), onError: (e) => setTaskError(getActionErrorMessage(e, "Could not cancel task.")) });
+  const skipMutation = useMutation({ mutationFn: () => skipRecurringOccurrence(id!), onSuccess: () => { queryClient.invalidateQueries({ queryKey: queryKeys.taskRoot() }); navigate("/app/tasks"); }, onError: (e) => setTaskError(getActionErrorMessage(e, "Could not skip this occurrence.")) });
   const deleteMutation = useMutation({ mutationFn: () => deleteTask(id!), onSuccess: () => { queryClient.invalidateQueries({ queryKey: queryKeys.taskRoot() }); navigate("/app/tasks"); }, onError: (e) => setTaskError(getActionErrorMessage(e, "Could not delete task.")) });
 
   const subtasksQuery = useQuery({ queryKey: queryKeys.taskSubtasks(user?.id, id), queryFn: () => (id ? getSubtasks(id) : Promise.resolve([])), enabled: !!id });
@@ -70,6 +71,9 @@ export function TaskDetailPage() {
   const canStart = canEdit && task.status === "PENDING";
   const canComplete = canEdit && (task.status === "PENDING" || task.status === "IN_PROGRESS");
   const canCancel = canEdit && (task.status === "PENDING" || task.status === "IN_PROGRESS");
+  // Skipping is owner-only: it rewrites the series' future, unlike the
+  // per-occurrence edits an EDIT share may make.
+  const canSkip = isOwner && !!task.recurrence && (task.status === "PENDING" || task.status === "IN_PROGRESS");
 
   const subtasks = subtasksQuery.data ?? [];
   const tags = tagsQuery.data ?? [];
@@ -263,7 +267,8 @@ export function TaskDetailPage() {
         <div className="flex flex-wrap gap-2">
           {canStart && <button type="button" onClick={() => startMutation.mutate()} disabled={startMutation.isPending} className="btn-primary"><Play size={16} /> Start</button>}
           {canComplete && <button type="button" onClick={() => completeMutation.mutate()} disabled={completeMutation.isPending} className="btn bg-success-600 text-white px-4 py-2 hover:bg-success-700"><CheckCircle2 size={16} /> Complete</button>}
-          {canCancel && <button type="button" onClick={() => cancelMutation.mutate()} disabled={cancelMutation.isPending} className="btn-secondary"><XCircle size={16} /> Cancel</button>}
+          {canSkip && <button type="button" onClick={() => { if (confirm("Skip this occurrence? It will be cancelled and the series will continue with the next occurrence.")) skipMutation.mutate(); }} disabled={skipMutation.isPending} className="btn-secondary"><SkipForward size={16} /> Skip occurrence</button>}
+          {canCancel && <button type="button" onClick={() => cancelMutation.mutate()} disabled={cancelMutation.isPending} className="btn-secondary"><XCircle size={16} /> {task.recurrence ? "Cancel series" : "Cancel"}</button>}
           {canEdit && <button type="button" onClick={() => navigate(`/app/tasks/${task.id}/edit`)} className="btn-secondary"><Edit size={16} /> Edit</button>}
           {isOwner && <button type="button" onClick={() => { if (confirm("Delete this task?")) deleteMutation.mutate(); }} disabled={deleteMutation.isPending} className="btn-danger"><Trash2 size={16} /> Delete</button>}
         </div>
