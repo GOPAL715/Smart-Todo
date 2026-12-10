@@ -70,13 +70,13 @@ describe("validateNewPassword", () => {
   it("uses the same strength threshold signup has always applied", () => {
     // Guards against the shared policy drifting away from MIN_STRENGTH_SCORE.
     // A password satisfying exactly three of the four rules is the boundary.
-    const borderline = "Abcdefgh1"; // long, mixed case, digit — no symbol
+    const borderline = "Abcdefgh12"; // long, mixed case, digit — no symbol
     expect(getPasswordStrength(borderline).score).toBe(MIN_STRENGTH_SCORE);
     expect(validateNewPassword(borderline, borderline).ok).toBe(true);
   });
 
   it("rejects a password one rule short of the threshold", () => {
-    const tooWeak = "abcdefgh1"; // long, has digit — no upper case, no symbol
+    const tooWeak = "abcdefghi1"; // long, has digit — no upper case, no symbol
     expect(getPasswordStrength(tooWeak).score).toBe(MIN_STRENGTH_SCORE - 1);
     expect(validateNewPassword(tooWeak, tooWeak).ok).toBe(false);
   });

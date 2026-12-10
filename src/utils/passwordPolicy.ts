@@ -8,8 +8,10 @@
  * that is invisible until it strands a real account.
  *
  * The rules are deliberately the app's existing ones (length, mixed case, a
- * number, and a special character). Nothing here is stricter than what signup
- * already enforced, so no account is held to a policy it was not created under.
+ * number, and a special character), with the minimum length aligned to the
+ * hosted project's `password_min_length` (10) so the client never accepts a
+ * password the server would reject. Existing accounts are unaffected:
+ * sign-in does not re-apply this policy.
  * Supabase Auth remains the authority; this only avoids a pointless round trip
  * for a password the app already knows is too weak.
  *
@@ -18,7 +20,7 @@
  */
 
 /** Shortest password the app accepts. */
-export const MIN_PASSWORD_LENGTH = 8;
+export const MIN_PASSWORD_LENGTH = 10;
 
 /**
  * The strength meter awards one point each for length, mixed case, a digit, and

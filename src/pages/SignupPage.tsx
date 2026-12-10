@@ -145,7 +145,7 @@ export function SignupPage() {
                 aria-invalid={!!fieldErrors.password}
                 aria-describedby={fieldErrors.password ? getFieldErrorId("password", "signup") : undefined}
                 className="input"
-                placeholder="At least 8 characters with mixed case, number, and special char"
+                placeholder="At least 10 characters with mixed case, number, and special char"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 onFocus={() => setShowPasswordRequirements(true)}
@@ -173,7 +173,7 @@ export function SignupPage() {
                     </ul>
                   )}
                   <p className="text-xs text-neutral-400 mt-1">
-                    Must contain at least 8 characters, uppercase and lowercase letters, a number, and a special character.
+                    Must contain at least 10 characters, uppercase and lowercase letters, a number, and a special character.
                   </p>
                 </div>
               )}

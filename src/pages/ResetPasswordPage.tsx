@@ -172,7 +172,7 @@ export function ResetPasswordPage() {
                 aria-invalid={!!fieldErrors.password}
                 aria-describedby={fieldErrors.password ? getFieldErrorId("password", "reset") : undefined}
                 className={`input ${fieldErrors.password ? "border-error-500 focus:border-error-500 focus:ring-error-200" : ""}`}
-                placeholder="At least 8 characters with mixed case, number, and special char"
+                placeholder="At least 10 characters with mixed case, number, and special char"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
@@ -193,7 +193,7 @@ export function ResetPasswordPage() {
                     Password strength: {strength.label}
                   </p>
                   <p className="text-xs text-neutral-400 mt-1">
-                    Must contain at least 8 characters, uppercase and lowercase letters, a
+                    Must contain at least 10 characters, uppercase and lowercase letters, a
                     number, and a special character.
                   </p>
                 </div>
