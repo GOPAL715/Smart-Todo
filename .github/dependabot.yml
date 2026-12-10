@@ -1,0 +1,29 @@
+# Weekly dependency updates so the stack never drifts years behind again.
+# Minor/patch updates are grouped into one PR; majors arrive individually
+# (open-pull-requests-limit caps the noise). CI must pass before merging.
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      # Root `typescript` must stay on the 6.x JS-API line while
+      # typescript-eslint only supports <6.1 (the 7.x native compiler is
+      # provided separately via the `@typescript/native` alias). Revisit
+      # once typescript-eslint supports TS >= 7.1 natively.
+      - dependency-name: "typescript"
+        versions: [">=7.0.0"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 3

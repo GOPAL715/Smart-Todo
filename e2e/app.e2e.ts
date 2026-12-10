@@ -1,0 +1,96 @@
+import { expect, test, type Page } from "@playwright/test";
+
+/*
+ * Core-journey smoke tests against a disposable local Supabase stack.
+ *
+ * These cover the flows unit tests cannot: real signup/session handling,
+ * task creation persisted through the API, timezone save -> reopen
+ * persistence (the regression class behind the Settings fixes), and the
+ * header theme toggle surviving a reload. Each test signs up a fresh
+ * throwaway user, so accounts never collide between runs.
+ */
+
+const PASSWORD = "E2eSmoke1!";
+
+function uniqueEmail(): string {
+  return `e2e-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
+}
+
+async function signUp(page: Page, email: string): Promise<void> {
+  await page.goto("/signup");
+  await page.getByLabel("Name", { exact: true }).fill("E2E Smoke");
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Confirm Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await page.waitForURL("**/app/dashboard", { timeout: 20_000 });
+}
+
+test("signup, create task, timezone persists, theme toggle persists", async ({ page }) => {
+  const email = uniqueEmail();
+  await signUp(page, email);
+
+  // Create a task through the real form.
+  const taskTitle = `E2E task ${Date.now()}`;
+  await page.getByRole("link", { name: /New Task/ }).first().click();
+  await page.waitForURL("**/app/tasks/new");
+  await page.getByLabel("Title", { exact: true }).fill(taskTitle);
+  await page.getByRole("button", { name: /Create Task/ }).click();
+  await expect(page.getByText(taskTitle).first()).toBeVisible({ timeout: 20_000 });
+
+  // Change the timezone and save; the saved zone must still be selected
+  // (with its Current chip) after leaving and reopening Settings.
+  await page.goto("/app/settings");
+  await page.getByRole("button", { name: /Europe\/London/ }).click();
+  await page.getByRole("button", { name: "Save timezone" }).click();
+  await expect(page.getByText("Timezone updated.")).toBeVisible();
+
+  await page.goto("/app/dashboard");
+  await page.goto("/app/settings");
+  await expect(page.getByText("Current", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Current:/)).toContainText("Europe/London");
+  await expect(page.getByRole("button", { name: /Europe\/London/ })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+
+  // The browser-notifications section renders on Settings.
+  await expect(
+    page.getByRole("heading", { name: "Browser notifications" }),
+  ).toBeVisible();
+
+  // Header theme toggle flips the resolved theme and survives a reload.
+  const wasDark = await page.evaluate(() =>
+    document.documentElement.classList.contains("dark"),
+  );
+  await page
+    .getByRole("button", { name: wasDark ? /light theme/i : /dark theme/i })
+    .click();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.classList.contains("dark")))
+    .toBe(!wasDark);
+  await page.reload();
+  const isDarkAfterReload = await page.evaluate(() =>
+    document.documentElement.classList.contains("dark"),
+  );
+  expect(isDarkAfterReload).toBe(!wasDark);
+});
+
+test("production service worker registers (push-capable build)", async ({ page }) => {
+  await page.goto("/login");
+  const scriptUrl = await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    return registration.active?.scriptURL ?? null;
+  });
+  expect(scriptUrl).toContain("/sw.js");
+});
+
+test("login with a wrong password shows an error and stays on /login", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("Email", { exact: true }).fill(uniqueEmail());
+  await page.getByLabel("Password", { exact: true }).fill("WrongPass1!");
+  await page.getByRole("button", { name: "Sign in" }).click();
+
+  await expect(page.locator('[role="alert"]')).toBeVisible({ timeout: 20_000 });
+  await expect(page).toHaveURL(/\/login$/);
+});

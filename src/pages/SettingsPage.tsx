@@ -4,7 +4,14 @@ import { useAuth } from "@/hooks/useAuthContext";
 import { useTheme } from "@/hooks/useThemeContext";
 import { TIMEZONE_OPTIONS, DEFAULT_TIMEZONE } from "@/utils/dateTime";
 import { RETRY_LABEL } from "@/utils/retryControl";
-import { ArrowLeft, Globe, Check, Search, Sun, Moon, Monitor } from "lucide-react";
+import { ArrowLeft, Globe, Check, Search, Sun, Moon, Monitor, Bell } from "lucide-react";
+import {
+  getExistingPushSubscription,
+  isPushConfigured,
+  isPushSupported,
+  subscribeToPush,
+  unsubscribeFromPush,
+} from "@/services/pushService";
 
 function zoneLabel(tz: string): string {
   try {
@@ -29,7 +36,7 @@ const THEME_OPTIONS = [
 ];
 
 export function SettingsPage() {
-  const { profile, profileError, updateProfileTimezone, refreshProfile } = useAuth();
+  const { user, profile, profileError, updateProfileTimezone, refreshProfile } = useAuth();
   const { mode, setMode } = useTheme();
   const navigate = useNavigate();
 
@@ -37,6 +44,57 @@ export function SettingsPage() {
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+
+  // Browser push state for this device. null = still checking; the
+  // unsupported/unconfigured cases short-circuit in the render below.
+  const [pushSubscribed, setPushSubscribed] = useState<boolean | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushStatus, setPushStatus] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!user || !isPushConfigured() || !isPushSupported()) return;
+    let cancelled = false;
+    void getExistingPushSubscription().then((subscription) => {
+      if (!cancelled) setPushSubscribed(subscription !== null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const handleEnablePush = async () => {
+    if (!user) return;
+    setPushBusy(true);
+    setPushStatus(null);
+    try {
+      const result = await subscribeToPush(user.id);
+      if (result.ok) {
+        setPushSubscribed(true);
+        setPushStatus({ tone: "success", text: "Browser notifications enabled on this device." });
+      } else {
+        setPushStatus({ tone: "error", text: result.error });
+      }
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleDisablePush = async () => {
+    if (!user) return;
+    setPushBusy(true);
+    setPushStatus(null);
+    try {
+      const result = await unsubscribeFromPush(user.id);
+      if (result.ok) {
+        setPushSubscribed(false);
+        setPushStatus({ tone: "success", text: "Browser notifications turned off on this device." });
+      } else {
+        setPushStatus({ tone: "error", text: result.error });
+      }
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   // Keep the editable selection in sync when the profile's timezone arrives
   // or changes (including after a save updates the profile). Adjusted during
@@ -200,7 +258,7 @@ export function SettingsPage() {
       </div>
 
       {/* Timezone */}
-      <div className="card p-6 space-y-4">
+      <div className="card p-6 space-y-4 mb-6">
         <div className="flex items-center gap-2">
           <Globe size={18} className="text-primary-600 dark:text-primary-400" />
           <h2 className="font-semibold text-neutral-900 dark:text-neutral-100">Timezone</h2>
@@ -303,6 +361,66 @@ export function SettingsPage() {
           </button>
           <Link to="/app/dashboard" className="btn-secondary">Done</Link>
         </div>
+      </div>
+
+      {/* Browser push notifications */}
+      <div className="card p-6 space-y-4">
+        <div className="flex items-center gap-2">
+          <Bell size={18} className="text-primary-600 dark:text-primary-400" />
+          <h2 className="font-semibold text-neutral-900 dark:text-neutral-100">Browser notifications</h2>
+        </div>
+
+        <p className="text-sm text-neutral-500 dark:text-neutral-400">
+          Get a system notification when a task is about to start or is overdue,
+          even when this tab is closed. In-app notifications are always kept either way.
+        </p>
+
+        {!isPushSupported() ? (
+          <p className="text-sm text-neutral-400">
+            Browser push notifications are not supported in this browser.
+          </p>
+        ) : !isPushConfigured() ? (
+          <p className="text-sm text-neutral-400">
+            Browser notifications are not configured for this deployment yet.
+          </p>
+        ) : pushSubscribed === null ? (
+          <p className="text-sm text-neutral-400">Checking this device…</p>
+        ) : pushSubscribed ? (
+          <>
+            <p className="text-sm text-neutral-600 dark:text-neutral-300">
+              Enabled on this device. Reminders will also arrive as system notifications.
+            </p>
+            <div className="flex gap-3">
+              <button type="button" onClick={handleDisablePush} disabled={pushBusy} className="btn-secondary">
+                {pushBusy ? "Turning off…" : "Turn off browser notifications"}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-neutral-600 dark:text-neutral-300">
+              Not enabled on this device yet.
+            </p>
+            <div className="flex gap-3">
+              <button type="button" onClick={handleEnablePush} disabled={pushBusy} className="btn-primary">
+                {pushBusy ? "Enabling…" : "Enable browser notifications"}
+              </button>
+            </div>
+          </>
+        )}
+
+        {pushStatus && (
+          <p
+            role="status"
+            className={`text-sm rounded-lg px-3 py-2 animate-fade-in ${
+              pushStatus.tone === "error"
+                ? "bg-error-50 text-error-700 border border-error-200 dark:bg-error-950 dark:text-error-400 dark:border-error-800"
+                : "bg-success-50 text-success-700 border border-success-200 dark:bg-success-950 dark:text-success-400 dark:border-success-800"
+            }`}
+          >
+            {pushStatus.text}
+          </p>
+        )}
       </div>
     </div>
   );

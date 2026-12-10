@@ -1,4 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.120.0";
+// web-push 3.6.7 (CJS default export) loads in the Edge Runtime's Node
+// compat layer; v4's ESM entry crashed the isolate (502) in local serve.
+import webPush from "npm:web-push@3.6.7";
 import { corsHeadersFor, isAllowedOrigin } from "./cors.ts";
 
 function jsonResponse(body: unknown, status: number, origin: string | null): Response {
@@ -21,6 +24,107 @@ function secureEquals(a: string, b: string): boolean {
     diff |= aBytes[i] ^ bBytes[i];
   }
   return diff === 0;
+}
+
+// Minimal structural view of the service-role client: this project has no
+// generated Database types, and supabase-js 2.120 infers `never` rows for
+// untyped clients, so the fan-out works against the query-builder shape.
+// deno-lint-ignore no-explicit-any
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped client (above)
+type PushFanoutClient = { from: (table: string) => any };
+
+/**
+ * Fan the notifications created by this tick out to Web Push subscriptions.
+ *
+ * Runs after `process_all_due_reminders()` has committed its in-app
+ * notifications: select the rows created since the tick started that have
+ * no push stamp yet, send each to its owner's subscriptions, then stamp
+ * them. Push is strictly best-effort — failures are logged and never fail
+ * the request, because the in-app notification is already the durable
+ * record. Endpoints the push service reports as gone (404/410) have their
+ * subscription rows deleted. Without VAPID env the whole fan-out is
+ * skipped (and nothing is stamped), so deploying this ahead of key
+ * configuration is a no-op.
+ */
+async function fanOutPush(supabase: PushFanoutClient, sinceIso: string): Promise<void> {
+  const vapidPublicKey = Deno.env.get("VAPID_PUBLIC_KEY") ?? "";
+  const vapidPrivateKey = Deno.env.get("VAPID_PRIVATE_KEY") ?? "";
+  const vapidSubject = Deno.env.get("VAPID_SUBJECT") ?? "mailto:smart-todo@example.invalid";
+  if (!vapidPublicKey || !vapidPrivateKey) {
+    console.log("process-reminders: VAPID keys not configured; skipping push fan-out");
+    return;
+  }
+
+  const { data: fresh, error: freshError } = await supabase
+    .from("notifications")
+    .select("id,title,message,user_id")
+    .gte("created_at", sinceIso)
+    .is("push_sent_at", null)
+    .limit(500);
+  if (freshError) {
+    console.error("process-reminders: push fan-out select failed:", freshError.message);
+    return;
+  }
+  if (!fresh || fresh.length === 0) return;
+
+  webPush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
+
+  const userIds = [...new Set(fresh.map((n: { user_id: string }) => n.user_id))];
+  const { data: subscriptions, error: subsError } = await supabase
+    .from("push_subscriptions")
+    .select("endpoint,p256dh,auth,user_id")
+    .in("user_id", userIds);
+  if (subsError) {
+    console.error("process-reminders: push subscription lookup failed:", subsError.message);
+    return;
+  }
+
+  const subsByUser = new Map<string, Array<{ endpoint: string; p256dh: string; auth: string }>>();
+  for (const sub of subscriptions ?? []) {
+    const list = subsByUser.get(sub.user_id) ?? [];
+    list.push({ endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth });
+    subsByUser.set(sub.user_id, list);
+  }
+
+  const stale: Array<{ endpoint: string; userId: string }> = [];
+  for (const notification of fresh) {
+    const payload = JSON.stringify({
+      title: notification.title || "Smart Todo reminder",
+      body: notification.message || "You have a task reminder.",
+      url: "/app/dashboard",
+      tag: `ntf-${notification.id}`,
+    });
+    for (const sub of subsByUser.get(notification.user_id) ?? []) {
+      try {
+        await webPush.sendNotification(sub, payload, { TTL: 3600 });
+      } catch (err) {
+        const statusCode = (err as { statusCode?: number }).statusCode;
+        // Endpoint values are bearer-like; never log the full endpoint.
+        console.error(
+          `process-reminders: push send failed (status=${statusCode ?? "unknown"}, user=${notification.user_id})`,
+        );
+        if (statusCode === 404 || statusCode === 410) {
+          stale.push({ endpoint: sub.endpoint, userId: notification.user_id });
+        }
+      }
+    }
+  }
+
+  for (const row of stale) {
+    await supabase
+      .from("push_subscriptions")
+      .delete()
+      .eq("user_id", row.userId)
+      .eq("endpoint", row.endpoint);
+  }
+
+  const { error: stampError } = await supabase
+    .from("notifications")
+    .update({ push_sent_at: new Date().toISOString() })
+    .in("id", fresh.map((n: { id: string }) => n.id));
+  if (stampError) {
+    console.error("process-reminders: push stamp failed:", stampError.message);
+  }
 }
 
 Deno.serve(async (req: Request) => {
@@ -89,12 +193,22 @@ Deno.serve(async (req: Request) => {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
+    // Captured before the RPC so the push fan-out below can find exactly
+    // the notifications this tick created (2s of slack for clock skew).
+    const tickStartedAt = new Date(Date.now() - 2000).toISOString();
     const { data, error } = await supabase.rpc("process_all_due_reminders");
 
     if (error) {
       // Log the detail server-side; never return backend error text to a caller.
       console.error("process-reminders: rpc failed:", error.message);
       return jsonResponse({ error: "Internal error" }, 500, origin);
+    }
+
+    // Best-effort Web Push fan-out; never fail the tick over push delivery.
+    try {
+      await fanOutPush(supabase, tickStartedAt);
+    } catch (err) {
+      console.error("process-reminders: push fan-out failed:", err);
     }
 
     return jsonResponse(data, 200, origin);

@@ -19,6 +19,7 @@ during, and after each one, and the day is viewable on a calendar in your own ti
 - **Not-Started Detection** — Notifies you if a task hasn't been started 10 minutes after its start time
 - **Overdue Detection** — Automatically marks tasks overdue when end time passes
 - **Notification Center** — In-app notifications with unread count, mark as read, mark all as read, delete
+- **Browser Push Notifications** — Optional Web Push delivery (Settings → Browser notifications): the same reminders also arrive as system notifications with the browser closed. Subscriptions are per user/browser (`push_subscriptions`, RLS owner-scoped); the in-app notification remains the durable record, and push is best-effort fan-out from the `process-reminders` Edge Function after the scheduler commits it
 - **Task Priorities** — LOW / MEDIUM / HIGH / URGENT with colour-coded badges wherever tasks appear
 - **Tags** — Create tags inline while writing a task, attach many tags per task, filter by tag, and see them on cards and detail views
 - **Subtasks** — Ordered checklist per task with a live completion progress bar on the detail page
@@ -475,6 +476,14 @@ Only two variables are required, and both are browser-safe:
 - `VITE_SUPABASE_URL`
 - `VITE_SUPABASE_ANON_KEY`
 
+Optional, for Web Push (Settings → Browser notifications):
+- `VITE_VAPID_PUBLIC_KEY` — the VAPID **public** key (not a secret), set in
+  the hosting provider's env for Production/Preview. Without it the
+  subscribe UI explains push is not configured. The matching private key
+  exists only as a Supabase Edge Function secret (`VAPID_PRIVATE_KEY`,
+  alongside `VAPID_PUBLIC_KEY` and `VAPID_SUBJECT`), set via
+  `supabase secrets set` — never in this repo or the frontend bundle.
+
 The service-role key and the scheduler token are **never** browser variables. See
 [Operations runbook](supabase/ops/RUNBOOK.md#6-configuration-and-secrets).
 
@@ -576,7 +585,8 @@ limitations. None was classified as a product defect, and none should be read as
 
 ## Blocked
 
-- **Email/PUSH/SMS notification channels** — the notification abstraction (`type` column) is
+- **Email/SMS notification channels** — the notification abstraction (`type` column) is
   ready for additional channels, but actual delivery requires external provider credentials
-  (e.g., SendGrid for email, Twilio for SMS, Firebase Cloud Messaging for push). These are
-  not provisioned in this project.
+  (e.g., SendGrid/Resend for email, Twilio for SMS). Browser Web Push needs no provider
+  account and is delivered (migration 027 + Edge Function fan-out); email/SMS are not
+  provisioned in this project.

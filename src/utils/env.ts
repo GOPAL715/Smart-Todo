@@ -133,7 +133,11 @@ export function readSupabaseEnv(raw: RawEnv): SupabaseEnvResult {
     };
   }
 
-  if (parsed.protocol !== "https:" && parsed.hostname !== "localhost") {
+  // Plain http is only acceptable for a loopback host (local Supabase CLI
+  // stack / dev server): traffic to loopback never leaves the machine.
+  // Every non-loopback URL must be https.
+  const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+  if (parsed.protocol !== "https:" && !LOOPBACK_HOSTNAMES.has(parsed.hostname)) {
     return {
       ok: false,
       code: "malformed_url",

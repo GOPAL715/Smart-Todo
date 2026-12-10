@@ -211,6 +211,29 @@ sync. The `overrides` entry in `package.json` pins that optional peer to
 npm 10 and npm 12 `ci` alike (both simulated locally). Simplify this split
 once typescript-eslint supports TS ≥7.1 natively.
 
+## Web Push notifications (added on the improvements branch)
+
+- Migration 027: `push_subscriptions` (RLS owner-scoped CRUD, unique
+  `(user_id, endpoint)`) + `notifications.push_sent_at` with a partial
+  index. pgTAP suite `push_subscriptions.sql`: 8 assertions, passing.
+- Service worker moved from generateSW to `injectManifest` (`src/sw.ts`)
+  recreating the previous precache/runtime rules verbatim, plus `push` /
+  `notificationclick` handlers (same-origin URL sanitization). Playwright
+  asserts SW registration in the production build.
+- `pushService` + Settings → Browser notifications UI (subscribe /
+  unsubscribe, honest unsupported/unconfigured states).
+- Sender: `process-reminders` fans out to Web Push (web-push 3.6.7) after
+  the scheduler RPC commits in-app notifications, stamps `push_sent_at`,
+  and deletes subscriptions the push service reports gone. Verified with
+  `deno check`, a local serve run (200, send attempted, stamp written),
+  and pgTAP. Note: web-push v4's ESM entry crashed the Edge Runtime
+  isolate (502); 3.6.7 (CJS) works in the runtime — pinned deliberately.
+- Deployed: migration 027 applied to production via `db push --remote`,
+  VAPID secrets set, function deployed as v10 (ACTIVE, `verify_jwt`).
+  Remaining for the user: add `VITE_VAPID_PUBLIC_KEY` (public key only) to
+  Vercel env for Production/Preview and redeploy, then enable notifications
+  in Settings on a real device to confirm delivery end-to-end.
+
 ## Upgrade programme status
 
 All planned phases are committed on `chore/upgrade-phase-1` (one commit per
@@ -219,7 +242,8 @@ phase, plus a test-timeout fix): Phase 1 (within-major updates), Phase 2
 lucide 1.x), Phase 3b (Tailwind 4), and Phase 4 (Edge Function pin, CLI
 3.5.0). The updated Edge Function is deployed to production. Deliberately
 held: `@types/node` 22 (matches the CI Node 22 line). TypeScript itself is
-on 7.0.2 via the side-by-side TS 6 API arrangement described above.
-Remaining before production: open the PR
-(branch is pushed), CI on Node 22, Vercel preview smoke test, and arming
-the health-monitor secret.
+on 7.0.2 via the side-by-side TS 6 API arrangement described above. All of
+the above has since merged to `main` with CI green, and the health monitor
+has been re-enabled with a successful manual run. Remaining manual steps:
+add `VITE_VAPID_PUBLIC_KEY` in Vercel and enable browser notifications on
+a real device (see Web Push section above).

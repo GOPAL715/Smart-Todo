@@ -37,47 +37,48 @@ export default defineConfig({
           },
         ],
       },
-      workbox: {
+      // Custom service worker (src/sw.ts): injectManifest is required for
+      // the Web Push `push`/`notificationclick` handlers. The precache
+      // glob and every runtime-caching rule from the previous generated
+      // worker are recreated there verbatim.
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
+      injectManifest: {
         globPatterns: ['**/*.{js,css,html,png,svg,ico,woff2}'],
-        navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api/],
-        runtimeCaching: [
-          {
-            urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'google-fonts-stylesheets',
-              expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
-            },
-          },
-          {
-            urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'google-fonts-webfonts',
-              expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-          {
-            urlPattern: ({ url }) =>
-              url.hostname.endsWith('.supabase.co') &&
-              url.pathname.startsWith('/auth/'),
-            handler: 'NetworkOnly',
-          },
-          {
-            urlPattern: ({ url, request }) =>
-              url.hostname.endsWith('.supabase.co') &&
-              request.method !== 'GET',
-            handler: 'NetworkOnly',
-          },
-          // Authenticated Supabase data must not be runtime-cached here.
-          // Requests include the user's bearer session; a shared Workbox cache
-          // could otherwise serve one account's response to another account.
-        ],
       },
     }),
   ],
+  build: {
+    // Split stable vendor code into long-lived chunks. App code changes on
+    // almost every deploy; React/Supabase/Router versions rarely do, so
+    // returning visitors keep those chunks cached across releases instead
+    // of re-downloading one ~640 KB bundle each time. Priorities decide
+    // overlap (e.g. react-dom's scheduler belongs to vendor-react).
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-react',
+              test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+              priority: 30,
+            },
+            {
+              name: 'vendor-supabase',
+              test: /node_modules[\\/]@supabase[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'vendor-router',
+              test: /node_modules[\\/](react-router|react-router-dom)[\\/]/,
+              priority: 10,
+            },
+          ],
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
