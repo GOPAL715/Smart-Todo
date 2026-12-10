@@ -76,6 +76,34 @@ test("signup, create task, timezone persists, theme toggle persists", async ({ p
   expect(isDarkAfterReload).toBe(!wasDark);
 });
 
+test("skip a recurring occurrence from task detail", async ({ page }) => {
+  await signUp(page, uniqueEmail());
+
+  const title = `Recurring skip ${Date.now()}`;
+  await page.getByRole("link", { name: /New Task/ }).first().click();
+  await page.waitForURL("**/app/tasks/new");
+  await page.getByLabel("Title", { exact: true }).fill(title);
+  await page.getByLabel(/frequency/i).selectOption("DAILY");
+  await page.getByRole("button", { name: /Create Task/ }).click();
+  await expect(page.getByText(title).first()).toBeVisible({ timeout: 20_000 });
+
+  await page.goto("/app/tasks");
+  await page.getByText(title).first().click();
+
+  // Recurring tasks offer Skip (series continues) distinctly from cancelling.
+  await expect(page.getByRole("button", { name: /Skip occurrence/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Cancel series/ })).toBeVisible();
+
+  page.once("dialog", async (dialog) => {
+    expect(dialog.message()).toContain("Skip this occurrence");
+    await dialog.accept();
+  });
+  await page.getByRole("button", { name: /Skip occurrence/ }).click();
+
+  await page.waitForURL("**/app/tasks", { timeout: 20_000 });
+  await expect(page.getByText(title)).toHaveCount(0);
+});
+
 test("production service worker registers (push-capable build)", async ({ page }) => {
   await page.goto("/login");
   const scriptUrl = await page.evaluate(async () => {

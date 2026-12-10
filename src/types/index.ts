@@ -59,6 +59,8 @@ export interface Task {
   series_id: string | null;
   schedule_timezone: string | null;
   series_timezone_locked: boolean;
+  /** True only on a skipped recurring occurrence: cancelled, but the series continues. */
+  skip_generates_next?: boolean;
   created_at: string;
   updated_at: string;
   /*
