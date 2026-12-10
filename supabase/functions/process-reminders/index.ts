@@ -63,7 +63,7 @@ async function fanOutPush(supabase: PushFanoutClient, sinceIso: string): Promise
 
   const { data: fresh, error: freshError } = await supabase
     .from("notifications")
-    .select("id,title,message,user_id")
+    .select("id,title,message,user_id,tasks(title)")
     .gte("created_at", sinceIso)
     .is("push_sent_at", null)
     .limit(500);
@@ -95,7 +95,7 @@ async function fanOutPush(supabase: PushFanoutClient, sinceIso: string): Promise
       const stale: Array<{ endpoint: string; userId: string }> = [];
       for (const notification of fresh) {
         const payload = JSON.stringify({
-          title: notification.title || "Smart Todo reminder",
+          title: notification.tasks?.title || notification.title || "Smart Todo reminder",
           body: notification.message || "You have a task reminder.",
           url: "/app/dashboard",
           tag: `ntf-${notification.id}`,
@@ -139,7 +139,7 @@ async function fanOutPush(supabase: PushFanoutClient, sinceIso: string): Promise
       for (const notification of fresh) {
         const list = byUser.get(notification.user_id) ?? [];
         list.push({
-          title: notification.title || "Smart Todo reminder",
+          title: notification.tasks?.title || notification.title || "Smart Todo reminder",
           message: notification.message || "You have a task reminder.",
         });
         byUser.set(notification.user_id, list);
