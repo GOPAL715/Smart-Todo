@@ -3,7 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getTask, getTaskReminders, startTask, completeTask, cancelTask, skipRecurringOccurrence, deleteTask } from "@/services/taskService";
 import { getTags, createTag, attachTag, detachTag, getTaskTags } from "@/services/tagService";
-import { getSubtasks, createSubtask, updateSubtask, deleteSubtask } from "@/services/subtaskService";
+import { getSubtasks, createSubtask, updateSubtask, deleteSubtask, computeReorderedIds, reorderSubtasks } from "@/services/subtaskService";
 import { getShareOverview } from "@/services/shareService";
 import { queryKeys } from "@/services/queryKeys";
 import { ShareTaskPanel } from "@/components/ui/ShareTaskPanel";
@@ -12,7 +12,7 @@ import { useUserTimezone } from "@/hooks/useUserTimezone";
 import { formatDate, formatTime, formatDateTime, getDurationLabel, REMINDER_LABELS, RECURRENCE_LABELS } from "@/utils/dateTime";
 import { getServiceErrorMessage } from "@/utils/serviceErrors";
 import { getActionErrorMessage } from "@/utils/appError";
-import { ArrowLeft, Play, CheckCircle2, XCircle, Edit, Trash2, Clock, Calendar, Tag as TagIcon, Flag, Bell, Repeat, Users, Plus, Check, SkipForward, Trash2 as TrashIcon } from "lucide-react";
+import { ArrowLeft, Play, CheckCircle2, XCircle, Edit, Trash2, Clock, Calendar, Tag as TagIcon, Flag, Bell, Repeat, Users, Plus, Check, SkipForward, ChevronDown, ChevronUp, GripVertical, Trash2 as TrashIcon } from "lucide-react";
 import type { TaskPriority, TaskStatus, ReminderType, Tag, Subtask, SharedWithMe } from "@/types";
 
 const PRIORITY_BADGE: Record<TaskPriority, string> = {
@@ -38,6 +38,8 @@ export function TaskDetailPage() {
   const userTimezone = useUserTimezone();
   const [taskError, setTaskError] = useState("");
   const [newSubtaskTitle, setNewSubtaskTitle] = useState("");
+  const [draggedSubtaskId, setDraggedSubtaskId] = useState<string | null>(null);
+  const [dragOverSubtaskId, setDragOverSubtaskId] = useState<string | null>(null);
   const [newTagInput, setNewTagInput] = useState("");
 
   const { data: overview } = useQuery({ queryKey: queryKeys.shareOverview(user?.id), queryFn: getShareOverview, enabled: !!user });
@@ -62,6 +64,14 @@ export function TaskDetailPage() {
   const createSubtaskMutation = useMutation({ mutationFn: (title: string) => createSubtask(id!, title), onSuccess: () => { queryClient.invalidateQueries({ queryKey: queryKeys.taskSubtasks(user?.id, id) }); queryClient.invalidateQueries({ queryKey: queryKeys.taskRoot() }); }, onError: (err) => setTaskError(getServiceErrorMessage(err)) });
   const updateSubtaskMutation = useMutation({ mutationFn: ({ subtaskId, updates }: { subtaskId: string; updates: { title?: string; is_completed?: boolean } }) => updateSubtask(subtaskId, updates), onSuccess: () => { queryClient.invalidateQueries({ queryKey: queryKeys.taskSubtasks(user?.id, id) }); queryClient.invalidateQueries({ queryKey: queryKeys.taskRoot() }); }, onError: (err) => setTaskError(getServiceErrorMessage(err)) });
   const deleteSubtaskMutation = useMutation({ mutationFn: (subtaskId: string) => deleteSubtask(subtaskId), onSuccess: () => { queryClient.invalidateQueries({ queryKey: queryKeys.taskSubtasks(user?.id, id) }); queryClient.invalidateQueries({ queryKey: queryKeys.taskRoot() }); }, onError: (err) => setTaskError(getServiceErrorMessage(err)) });
+  const reorderSubtasksMutation = useMutation({
+    mutationFn: (orderedIds: string[]) => reorderSubtasks(id!, orderedIds),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.taskSubtasks(user?.id, id) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.taskRoot() });
+    },
+    onError: (e) => setTaskError(getActionErrorMessage(e, "Could not reorder subtasks.")),
+  });
   const attachTagMutation = useMutation({ mutationFn: (tagId: string) => attachTag(id!, tagId), onSuccess: () => { queryClient.invalidateQueries({ queryKey: queryKeys.taskTags(user?.id, id) }); queryClient.invalidateQueries({ queryKey: queryKeys.tags(user?.id) }); queryClient.invalidateQueries({ queryKey: queryKeys.taskTagMapRoot() }); }, onError: (err) => setTaskError(getServiceErrorMessage(err)) });
   const detachTagMutation = useMutation({ mutationFn: (tagId: string) => detachTag(id!, tagId), onSuccess: () => { queryClient.invalidateQueries({ queryKey: queryKeys.taskTags(user?.id, id) }); queryClient.invalidateQueries({ queryKey: queryKeys.tags(user?.id) }); queryClient.invalidateQueries({ queryKey: queryKeys.taskTagMapRoot() }); }, onError: (err) => setTaskError(getServiceErrorMessage(err)) });
 
@@ -93,6 +103,21 @@ export function TaskDetailPage() {
 
   const handleDeleteSubtask = (subtaskId: string) => {
     if (confirm("Delete this subtask?")) deleteSubtaskMutation.mutate(subtaskId);
+  };
+
+  const handleMoveSubtask = (index: number, direction: -1 | 1) => {
+    const orderedIds = subtasks.map((s: Subtask) => s.id);
+    const next = computeReorderedIds(orderedIds, index, index + direction);
+    if (next.join() !== orderedIds.join()) reorderSubtasksMutation.mutate(next);
+  };
+
+  const handleDropSubtask = (targetId: string) => {
+    if (!draggedSubtaskId || draggedSubtaskId === targetId) return;
+    const orderedIds = subtasks.map((s: Subtask) => s.id);
+    const from = orderedIds.indexOf(draggedSubtaskId);
+    const to = orderedIds.indexOf(targetId);
+    if (from < 0 || to < 0) return;
+    reorderSubtasksMutation.mutate(computeReorderedIds(orderedIds, from, to));
   };
 
   const handleAddTag = (tagId: string) => {
@@ -145,9 +170,36 @@ export function TaskDetailPage() {
               <p className="text-xs text-neutral-400 mt-1">{progressPct}% complete</p>
             </div>
           )}
+          {canEdit && subtasks.length > 1 && (
+            <p className="text-xs text-neutral-400 mb-2">Drag to reorder, or use the move buttons.</p>
+          )}
           <div className="space-y-2 mb-3">
-            {subtasks.map((s: Subtask) => (
-              <div key={s.id} className="flex items-center gap-3">
+            {subtasks.map((s: Subtask, index: number) => (
+              <div
+                key={s.id}
+                draggable={canEdit}
+                onDragStart={(e) => {
+                  setDraggedSubtaskId(s.id);
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", s.id);
+                }}
+                onDragOver={(e) => {
+                  if (!canEdit) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  setDragOverSubtaskId(s.id);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  handleDropSubtask(s.id);
+                }}
+                onDragEnd={() => {
+                  setDraggedSubtaskId(null);
+                  setDragOverSubtaskId(null);
+                }}
+                className={`flex items-center gap-3 rounded-lg ${draggedSubtaskId === s.id ? "opacity-50" : ""} ${dragOverSubtaskId === s.id && draggedSubtaskId !== s.id ? "ring-2 ring-primary-400" : ""}`}
+              >
+                {canEdit && <GripVertical size={16} className="cursor-grab shrink-0 text-neutral-400" aria-hidden="true" />}
                 {canEdit ? (
                   <button
                     type="button"
@@ -169,14 +221,34 @@ export function TaskDetailPage() {
                 )}
                 <span className={`text-sm ${s.is_completed ? "line-through text-neutral-400" : "text-neutral-700 dark:text-neutral-300"}`}>{s.title}</span>
                 {canEdit && (
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteSubtask(s.id)}
-                    className="ml-auto p-1 rounded text-neutral-400 hover:text-error-600"
-                    aria-label={`Delete subtask: ${s.title}`}
-                  >
-                    <TrashIcon size={14} aria-hidden="true" />
-                  </button>
+                  <span className="ml-auto flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleMoveSubtask(index, -1)}
+                      disabled={index === 0 || reorderSubtasksMutation.isPending}
+                      className="p-1 rounded text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 disabled:opacity-40"
+                      aria-label={`Move "${s.title}" up`}
+                    >
+                      <ChevronUp size={14} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleMoveSubtask(index, 1)}
+                      disabled={index === subtasks.length - 1 || reorderSubtasksMutation.isPending}
+                      className="p-1 rounded text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 disabled:opacity-40"
+                      aria-label={`Move "${s.title}" down`}
+                    >
+                      <ChevronDown size={14} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSubtask(s.id)}
+                      className="p-1 rounded text-neutral-400 hover:text-error-600"
+                      aria-label={`Delete subtask: ${s.title}`}
+                    >
+                      <TrashIcon size={14} aria-hidden="true" />
+                    </button>
+                  </span>
                 )}
               </div>
             ))}
