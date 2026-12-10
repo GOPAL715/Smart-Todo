@@ -1,4 +1,4 @@
-import { createClient } from "npm:@supabase/supabase-js@2.57.4";
+import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 import { corsHeadersFor, isAllowedOrigin } from "./cors.ts";
 
 function jsonResponse(body: unknown, status: number, origin: string | null): Response {

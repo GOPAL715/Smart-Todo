@@ -82,10 +82,11 @@ jobs:
     timeout-minutes: 20
 
     env:
-      # Pinned to the version the RUNBOOK documents (`npx supabase@2.117.0`), so
+      # Pinned to the version the RUNBOOK documents (`npx supabase@3.5.0`), so
       # the local stack, migration application and test runner are reproducible
-      # rather than drifting with the latest release.
-      SUPABASE_CLI_VERSION: '2.117.0'
+      # rather than drifting with the latest release. Verified locally against
+      # the full migration set and pgTAP suites before bumping from 2.117.0.
+      SUPABASE_CLI_VERSION: '3.5.0'
       # Keep the CLI entirely non-interactive: it would otherwise prompt for
       # telemetry consent and block the job on a runner with no TTY.
       DO_NOT_TRACK: '1'
