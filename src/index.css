@@ -206,6 +206,62 @@
   }
 }
 
+/*
+ * Light-theme contrast polish. Dark mode is untouched: every rule is
+ * scoped to html:not(.dark) and lives in the utilities layer so it wins
+ * over the generated utilities it refines. The light palette's faint end
+ * was the problem — neutral-400 text on white is ~2.9:1, neutral-200
+ * borders nearly vanish on white cards, and primary-50 selected states
+ * are almost indistinguishable from the white background.
+ */
+@layer utilities {
+  /* Subtle primary tint at the top of the app shell instead of flat gray. */
+  html:not(.dark) .app-shell {
+    background-image: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--color-primary-50) 60%, transparent) 0,
+      transparent 14rem
+    );
+  }
+  /* Muted helper/timestamp text: neutral-400 -> 500 (~4.8:1 on white). */
+  html:not(.dark) .text-neutral-400 {
+    color: var(--color-neutral-500);
+  }
+  html:not(.dark) .border-neutral-200 {
+    border-color: var(--color-neutral-300);
+  }
+  html:not(.dark) .divide-neutral-100 > :not([hidden]) ~ :not([hidden]) {
+    border-color: var(--color-neutral-200);
+  }
+  /* Selected/active fills need one step more presence on white. */
+  html:not(.dark) .bg-primary-50 {
+    background-color: var(--color-primary-100);
+  }
+  html:not(.dark) .hover\:bg-neutral-50:hover {
+    background-color: var(--color-neutral-100);
+  }
+  /* Component classes whose borders/text are compiled into their own rules. */
+  html:not(.dark) .input {
+    border-color: var(--color-neutral-300);
+  }
+  html:not(.dark) .input::placeholder {
+    color: var(--color-neutral-500);
+  }
+  html:not(.dark) .btn-secondary {
+    border-color: var(--color-neutral-300);
+  }
+  html:not(.dark) .card {
+    border-color: var(--color-neutral-300);
+    box-shadow:
+      0 1px 2px rgb(15 23 42 / 0.06),
+      0 10px 24px -12px rgb(15 23 42 / 0.12);
+  }
+}
+
+::selection {
+  background: var(--color-primary-200);
+}
+
 /* Scrollbar styling */
 ::-webkit-scrollbar {
   width: 8px;
@@ -215,11 +271,11 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: #b3c1d6;
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #8aa0b8;
 }
 .dark ::-webkit-scrollbar-thumb {
   background: #475569;
