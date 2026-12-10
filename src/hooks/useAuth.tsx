@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState, useCallback } from "react";
+import { type ReactNode, useEffect, useRef, useState, useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/services/supabase";
@@ -37,6 +37,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Profile and its error are one state object so they can never be updated
   // inconsistently, and so a single atomic update replaces both.
   const [profileState, setProfileState] = useState<ProfileState>(NO_PROFILE);
+  // Sequence number for profile loads and writes. Only the latest may apply:
+  // a read that started before a save must not overwrite the saved row when
+  // it resolves afterwards with its older snapshot.
+  const profileSeqRef = useRef(0);
   const [loading, setLoading] = useState(true);
   /*
    * Set when Supabase reports PASSWORD_RECOVERY, and cleared by any later event
@@ -68,13 +72,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * overwrite the newer one.
    */
   const applyProfileResult = useCallback((result: ProfileResult) => {
+    // Applying anything (a load or a save) invalidates loads still in flight.
+    profileSeqRef.current += 1;
     setProfileState((current) => nextProfileState(current.profile, result));
   }, []);
 
   const loadProfile = useCallback(
     async (userId: string): Promise<ProfileResult> => {
+      const seq = ++profileSeqRef.current;
       const result = await fetchProfile(userId);
-      applyProfileResult(result);
+      // Ignore a response overtaken by a newer load or by a save that applied
+      // in the meantime: applying it would revert the profile (e.g. a
+      // just-saved timezone) to the older snapshot this read had seen.
+      if (seq === profileSeqRef.current) applyProfileResult(result);
       return result;
     },
     [applyProfileResult]
@@ -168,6 +178,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     await supabase.auth.signOut();
+    profileSeqRef.current += 1;
     setProfileState(NO_PROFILE);
     setSession(null);
     setIsRecoverySession(false);

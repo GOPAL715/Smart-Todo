@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuthContext";
 import { useTheme } from "@/hooks/useThemeContext";
@@ -50,6 +50,23 @@ export function SettingsPage() {
     setPrevProfileTimezone(profileTimezone);
     if (profileTimezone) setSelected(profileTimezone);
   }
+
+  const savedTimezone = profileTimezone || DEFAULT_TIMEZONE;
+
+  // Open the list scrolled to the saved zone. The options always start with
+  // the same popular zones, so without this the list looked "fixed" at the
+  // top (Asia/Kolkata first) even when a different zone was saved further
+  // down. Runs once, when the profile value first arrives; later selection
+  // changes never move the scroll position.
+  const rowRefs = useRef(new Map<string, HTMLButtonElement>());
+  const scrolledToSavedRef = useRef(false);
+  useEffect(() => {
+    if (scrolledToSavedRef.current || !profileTimezone) return;
+    const row = rowRefs.current.get(selected);
+    if (!row || typeof row.scrollIntoView !== "function") return;
+    scrolledToSavedRef.current = true;
+    row.scrollIntoView({ block: "center" });
+  }, [profileTimezone, selected]);
 
   const zones = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -217,26 +234,37 @@ export function SettingsPage() {
             <p className="p-4 text-sm text-neutral-400">No timezones match your search.</p>
           ) : (
             zones.map((tz) => {
-              const isCurrent = tz === selected;
+              const isSelected = tz === selected;
+              const isSaved = tz === savedTimezone;
               return (
                 <button
                   key={tz}
+                  ref={(el) => {
+                    if (el) rowRefs.current.set(tz, el);
+                    else rowRefs.current.delete(tz);
+                  }}
                   type="button"
                   onClick={() => setSelected(tz)}
-                  aria-pressed={isCurrent}
+                  aria-pressed={isSelected}
+                  aria-current={isSaved ? true : undefined}
                   className={`w-full h-[3.75rem] flex items-center justify-between gap-3 px-4 text-left transition-colors ${
-                    isCurrent
+                    isSelected
                       ? "bg-primary-50 dark:bg-primary-950"
                       : "hover:bg-neutral-50 dark:hover:bg-neutral-800"
                   }`}
                 >
                   <div className="min-w-0">
-                    <p className={`text-sm font-medium truncate ${isCurrent ? "text-primary-700 dark:text-primary-400" : "text-neutral-800 dark:text-neutral-200"}`}>
+                    <p className={`text-sm font-medium truncate ${isSelected ? "text-primary-700 dark:text-primary-400" : "text-neutral-800 dark:text-neutral-200"}`}>
                       {tz}
+                      {isSaved && (
+                        <span className="ml-2 inline-flex items-center rounded-full bg-neutral-100 dark:bg-neutral-800 px-1.5 py-0.5 align-middle text-[11px] font-medium text-neutral-500 dark:text-neutral-300">
+                          Current
+                        </span>
+                      )}
                     </p>
                     <p className="text-xs text-neutral-400 truncate">{zoneLabel(tz)}</p>
                   </div>
-                  {isCurrent && <Check size={16} aria-hidden="true" className="text-primary-600 dark:text-primary-400 shrink-0" />}
+                  {isSelected && <Check size={16} aria-hidden="true" className="text-primary-600 dark:text-primary-400 shrink-0" />}
                 </button>
               );
             })
@@ -244,9 +272,17 @@ export function SettingsPage() {
         </div>
 
         <p className="text-xs text-neutral-400">
-          Current: <span className="text-neutral-600 dark:text-neutral-300 font-medium">{profile?.timezone || DEFAULT_TIMEZONE}</span>
-          {" · "}
-          New tasks you create after saving will use the selected zone.
+          Current:{" "}
+          <span className="text-neutral-600 dark:text-neutral-300 font-medium">{savedTimezone}</span>
+          {selected !== savedTimezone ? (
+            <>
+              {" · "}Selected:{" "}
+              <span className="text-neutral-600 dark:text-neutral-300 font-medium">{selected}</span>
+              {" — press Save timezone to apply."}
+            </>
+          ) : (
+            " · New tasks you create after saving will use the selected zone."
+          )}
         </p>
 
         {status && (
