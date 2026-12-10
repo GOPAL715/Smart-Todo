@@ -112,7 +112,22 @@ jobs:
       # no credentials, and disappears with the runner. This is the same
       # `supabase start` flow the RUNBOOK documents for running the pgTAP suites.
       - name: Start local Supabase
-        run: npx --yes supabase@${{ env.SUPABASE_CLI_VERSION }} start --yes
+        # Retry: a transient host-port bind failure (e.g. mailpit 54324
+        # already in use on the runner) killed an E2E run once; a clean
+        # stop + retry recovers without masking persistent failures.
+        run: |
+          for attempt in 1 2 3; do
+            if npx --yes supabase@${{ env.SUPABASE_CLI_VERSION }} start --yes; then
+              break
+            fi
+            echo "Supabase start attempt $attempt failed; cleaning up and retrying..."
+            npx --yes supabase@${{ env.SUPABASE_CLI_VERSION }} stop --yes || true
+            sleep 10
+            if [ "$attempt" = "3" ]; then
+              echo "::error::Supabase failed to start after 3 attempts"
+              exit 1
+            fi
+          done
 
       # Applies every migration in supabase/migrations/ to the disposable
       # database. Migrations remain the single source of truth: nothing here
@@ -174,7 +189,22 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Start local Supabase
-        run: npx --yes supabase@${{ env.SUPABASE_CLI_VERSION }} start --yes
+        # Retry: a transient host-port bind failure (e.g. mailpit 54324
+        # already in use on the runner) killed an E2E run once; a clean
+        # stop + retry recovers without masking persistent failures.
+        run: |
+          for attempt in 1 2 3; do
+            if npx --yes supabase@${{ env.SUPABASE_CLI_VERSION }} start --yes; then
+              break
+            fi
+            echo "Supabase start attempt $attempt failed; cleaning up and retrying..."
+            npx --yes supabase@${{ env.SUPABASE_CLI_VERSION }} stop --yes || true
+            sleep 10
+            if [ "$attempt" = "3" ]; then
+              echo "::error::Supabase failed to start after 3 attempts"
+              exit 1
+            fi
+          done
 
       - name: Apply migrations
         run: npx --yes supabase@${{ env.SUPABASE_CLI_VERSION }} db reset --local --yes
