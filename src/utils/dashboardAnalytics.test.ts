@@ -6,6 +6,7 @@ import {
   toDateStr,
   getCalendarMonthAnchor,
   getCalendarGridRange,
+  getCalendarWeekRange,
   computeRangeAnalytics,
   computeTaskStats,
   formatCycleTime,
@@ -152,6 +153,21 @@ describe("calendar grid", () => {
     expect(endStr).toBe("2026-09-05");
     expect(days.some((d) => toDateStr(d) === "2026-08-01")).toBe(true);
     expect(days.some((d) => toDateStr(d) === "2026-08-31")).toBe(true);
+  });
+
+  it("returns the Sunday-start week containing a midweek date", () => {
+    // Sept 2026: the 23rd is a Wednesday, so its week runs Sun 20th to Sat 26th.
+    const { startStr, endStr, days } = getCalendarWeekRange(dateFromDateStr("2026-09-23"));
+    expect(startStr).toBe("2026-09-20");
+    expect(endStr).toBe("2026-09-26");
+    expect(days).toHaveLength(7);
+    expect(days[0].getUTCDay()).toBe(0);
+    expect(days[6].getUTCDay()).toBe(6);
+  });
+
+  it("keeps boundary days in their own week", () => {
+    expect(getCalendarWeekRange(dateFromDateStr("2026-09-20")).startStr).toBe("2026-09-20");
+    expect(getCalendarWeekRange(dateFromDateStr("2026-09-26")).endStr).toBe("2026-09-26");
   });
 
   it("keeps the grid stable across a DST month", () => {

@@ -135,6 +135,28 @@ export function getCalendarGridRange(
 }
 
 /**
+ * The inclusive Sunday-start week containing `selectedDate`, plus its day
+ * cells. Same UTC-noon conventions as `getCalendarGridRange` so the week
+ * view, the query range, and Today highlighting all agree on which day a
+ * cell is, regardless of the device timezone.
+ */
+export function getCalendarWeekRange(
+  selectedDate: Date
+): { startStr: string; endStr: string; days: Date[] } {
+  const start = new Date(selectedDate);
+  start.setUTCDate(start.getUTCDate() - start.getUTCDay());
+
+  const days: Date[] = [];
+  const cursor = new Date(start);
+  for (let i = 0; i < 7; i++) {
+    days.push(new Date(cursor));
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+
+  return { startStr: toDateStr(days[0]), endStr: toDateStr(days[6]), days };
+}
+
+/**
  * How the notification queries should poll.
  *
  * The unread badge polled every 30 seconds unconditionally, including while the
