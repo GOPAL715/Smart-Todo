@@ -1,2 +1,7 @@
+# Remote auth/API config is managed in the Supabase dashboard (see README
+# "Required manual configuration"). Do NOT `supabase config push` this
+# minimal file alone — it would reset remote auth settings (site URL,
+# redirect allowlist, email confirmations) to defaults. To change remote
+# config: `supabase config pull` first, edit the pulled file, then push.
 [functions.process-reminders]
 verify_jwt = true

@@ -234,6 +234,53 @@ once typescript-eslint supports TS ≥7.1 natively.
   Vercel env for Production/Preview and redeploy, then enable notifications
   in Settings on a real device to confirm delivery end-to-end.
 
+## Security re-audit (Supabase advisors + headers)
+
+Production advisors before fixes: 34× `auth_rls_initplan`, 7×
+`authenticated_security_definer_function_executable`, `extension_in_public`
+(pg_net), `auth_leaked_password_protection`, 2× `multiple_permissive_policies`,
+1× `duplicate_index` — all WARN, no ERRORs.
+
+Fixed and applied to production:
+
+- Migration 029 (via `db push --remote`): all 34 policies rewritten to
+  `(select auth.uid())` initplan form and the duplicate
+  `idx_task_shares_shared_with` index dropped. Remote advisors afterwards:
+  initplan 34 → 0, duplicate gone. Semantics pinned by the full pgTAP
+  suite (101 tests incl. new `security_policies.sql`).
+- Auth redirect config (via `config pull` → edit → `config push`, exactly
+  2 properties changed): `site_url` was still `http://localhost:3000` with
+  an empty redirect allowlist — password-reset/confirmation emails would
+  have bounced. Now the production origin + `/reset-password` allowlist.
+- App password minimum aligned to 10 (`passwordPolicy.ts`, shared by
+  signup/reset) matching the server value to set in the dashboard.
+- `vercel.json` response headers: `nosniff`, `Referrer-Policy`,
+  `X-Frame-Options: DENY`, `Permissions-Policy`, `/sw.js` revalidation,
+  immutable hashed assets. (No CSP: a correct policy needs per-build
+  hashes for the inline theme script and the API/font origins; revisit
+  if the inline script is externalized.)
+
+Accepted by design (not changed):
+
+- SECURITY DEFINER RPCs callable by `authenticated` (7): the app's own
+  sharing/overview/access and user-scoped reminder RPCs. Each re-checks
+  `auth.uid()`/ownership internally and is covered by pgTAP; revoking
+  EXECUTE would break sharing. The cross-tenant scheduler RPC remains
+  revoked from both anon and authenticated (advisor-verified absence).
+- `pg_net` in `public`: the scheduler (`invoke_reminder_processor`)
+  calls `net.http_post`; moving the extension risks the reminder
+  pipeline for a schema-location WARN.
+- Multiple permissive policies on `tasks` (own + shared): merging into
+  one OR policy is possible but risks sharing semantics for a
+  performance-only gain at current scale.
+- `npm audit`: 4 moderate remaining, all `glob`/`minimatch` via build-time
+  `workbox-build` (no fixed release; nothing ships to browsers).
+
+Still manual (Management-API-only, not in CLI config schema): enable
+leaked-password protection and set `password_min_length = 10` in the
+dashboard under Authentication → Providers → Email. The advisors
+`auth_leaked_password_protection` WARN clears once done.
+
 ## Upgrade programme status
 
 All planned phases are committed on `chore/upgrade-phase-1` (one commit per
