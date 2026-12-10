@@ -54,6 +54,11 @@ test("signup, create task, timezone persists, theme toggle persists", async ({ p
     "true",
   );
 
+  // The browser-notifications section renders on Settings.
+  await expect(
+    page.getByRole("heading", { name: "Browser notifications" }),
+  ).toBeVisible();
+
   // Header theme toggle flips the resolved theme and survives a reload.
   const wasDark = await page.evaluate(() =>
     document.documentElement.classList.contains("dark"),
@@ -69,6 +74,15 @@ test("signup, create task, timezone persists, theme toggle persists", async ({ p
     document.documentElement.classList.contains("dark"),
   );
   expect(isDarkAfterReload).toBe(!wasDark);
+});
+
+test("production service worker registers (push-capable build)", async ({ page }) => {
+  await page.goto("/login");
+  const scriptUrl = await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    return registration.active?.scriptURL ?? null;
+  });
+  expect(scriptUrl).toContain("/sw.js");
 });
 
 test("login with a wrong password shows an error and stays on /login", async ({ page }) => {

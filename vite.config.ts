@@ -37,44 +37,15 @@ export default defineConfig({
           },
         ],
       },
-      workbox: {
+      // Custom service worker (src/sw.ts): injectManifest is required for
+      // the Web Push `push`/`notificationclick` handlers. The precache
+      // glob and every runtime-caching rule from the previous generated
+      // worker are recreated there verbatim.
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
+      injectManifest: {
         globPatterns: ['**/*.{js,css,html,png,svg,ico,woff2}'],
-        navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api/],
-        runtimeCaching: [
-          {
-            urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'google-fonts-stylesheets',
-              expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
-            },
-          },
-          {
-            urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'google-fonts-webfonts',
-              expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-          {
-            urlPattern: ({ url }) =>
-              url.hostname.endsWith('.supabase.co') &&
-              url.pathname.startsWith('/auth/'),
-            handler: 'NetworkOnly',
-          },
-          {
-            urlPattern: ({ url, request }) =>
-              url.hostname.endsWith('.supabase.co') &&
-              request.method !== 'GET',
-            handler: 'NetworkOnly',
-          },
-          // Authenticated Supabase data must not be runtime-cached here.
-          // Requests include the user's bearer session; a shared Workbox cache
-          // could otherwise serve one account's response to another account.
-        ],
       },
     }),
   ],
