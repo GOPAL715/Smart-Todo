@@ -36,7 +36,7 @@ const THEME_OPTIONS = [
 ];
 
 export function SettingsPage() {
-  const { user, profile, profileError, updateProfileTimezone, refreshProfile } = useAuth();
+  const { user, profile, profileError, updateProfileTimezone, updateProfileEmailNotifications, refreshProfile } = useAuth();
   const { mode, setMode } = useTheme();
   const navigate = useNavigate();
 
@@ -50,6 +50,16 @@ export function SettingsPage() {
   const [pushSubscribed, setPushSubscribed] = useState<boolean | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushStatus, setPushStatus] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+
+  // Email reminder opt-in mirrors the saved profile value; the render-adjust
+  // pattern (same as timezone above) re-syncs when the profile row changes.
+  const [emailEnabled, setEmailEnabled] = useState(profile?.email_notifications ?? false);
+  const [prevEmailPref, setPrevEmailPref] = useState(profile?.email_notifications);
+  if (profile?.email_notifications !== prevEmailPref) {
+    setPrevEmailPref(profile?.email_notifications);
+    if (profile?.email_notifications !== undefined) setEmailEnabled(profile.email_notifications);
+  }
+  const [emailBusy, setEmailBusy] = useState(false);
 
   useEffect(() => {
     if (!user || !isPushConfigured() || !isPushSupported()) return;
@@ -93,6 +103,25 @@ export function SettingsPage() {
       }
     } finally {
       setPushBusy(false);
+    }
+  };
+
+  const handleToggleEmail = async () => {
+    setEmailBusy(true);
+    setPushStatus(null);
+    try {
+      const result = await updateProfileEmailNotifications(!emailEnabled);
+      if (result.ok) {
+        setEmailEnabled(!emailEnabled);
+        setPushStatus({
+          tone: "success",
+          text: emailEnabled ? "Email reminders turned off." : "Email reminders enabled.",
+        });
+      } else {
+        setPushStatus({ tone: "error", text: result.error });
+      }
+    } finally {
+      setEmailBusy(false);
     }
   };
 
@@ -367,7 +396,7 @@ export function SettingsPage() {
       <div className="card p-6 space-y-4">
         <div className="flex items-center gap-2">
           <Bell size={18} className="text-primary-600 dark:text-primary-400" />
-          <h2 className="font-semibold text-neutral-900 dark:text-neutral-100">Browser notifications</h2>
+          <h2 className="font-semibold text-neutral-900 dark:text-neutral-100">Notifications</h2>
         </div>
 
         <p className="text-sm text-neutral-500 dark:text-neutral-400">
@@ -408,6 +437,19 @@ export function SettingsPage() {
             </div>
           </>
         )}
+
+        <div className="border-t border-neutral-200 dark:border-neutral-800 pt-4 space-y-3">
+          <h3 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">Email reminders</h3>
+          <p className="text-sm text-neutral-500 dark:text-neutral-400">
+            Also email me a digest when reminders fire. Off by default; in-app
+            notifications are always kept either way.
+          </p>
+          <div className="flex gap-3">
+            <button type="button" onClick={handleToggleEmail} disabled={emailBusy} className="btn-secondary">
+              {emailBusy ? "Saving..." : emailEnabled ? "Turn off email reminders" : "Enable email reminders"}
+            </button>
+          </div>
+        </div>
 
         {pushStatus && (
           <p

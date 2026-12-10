@@ -49,6 +49,9 @@ export function nextProfileState(
 const TIMEZONE_UPDATE_FAILED =
   "We couldn't update your timezone. Please try again.";
 
+const EMAIL_PREFERENCE_UPDATE_FAILED =
+  "We couldn't update your email notification preference. Please try again.";
+
 /**
  * Maps a profile write failure to copy the user can act on.
  *
@@ -56,10 +59,13 @@ const TIMEZONE_UPDATE_FAILED =
  * replace the operation-specific sentence; everything else would otherwise
  * render as a confusing near-duplicate of the generic fallback.
  */
-function profileWriteError(error: unknown): string {
+function profileWriteError(
+  error: unknown,
+  fallback: string = TIMEZONE_UPDATE_FAILED,
+): string {
   const mapped = getServiceErrorMessage(error);
   return mapped === "Something went wrong. Please try again."
-    ? TIMEZONE_UPDATE_FAILED
+    ? fallback
     : mapped;
 }
 
@@ -115,6 +121,33 @@ export async function updateProfileTimezone(
    */
   if (!data) {
     return { ok: false, error: TIMEZONE_UPDATE_FAILED };
+  }
+
+  return { ok: true, profile: data as Profile };
+}
+
+/**
+ * Persists the opt-in email-reminder preference and returns the saved row,
+ * mirroring updateProfileTimezone so Settings and the in-memory profile
+ * cannot disagree (migration 030, default false).
+ */
+export async function updateProfileEmailNotifications(
+  userId: string,
+  enabled: boolean,
+): Promise<ProfileResult> {
+  const { data, error } = await supabase
+    .from("profiles")
+    .update({ email_notifications: enabled, updated_at: new Date().toISOString() })
+    .eq("id", userId)
+    .select("*")
+    .maybeSingle();
+
+  if (error) {
+    return { ok: false, error: profileWriteError(error, EMAIL_PREFERENCE_UPDATE_FAILED) };
+  }
+
+  if (!data) {
+    return { ok: false, error: EMAIL_PREFERENCE_UPDATE_FAILED };
   }
 
   return { ok: true, profile: data as Profile };

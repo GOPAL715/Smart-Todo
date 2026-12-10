@@ -8,6 +8,7 @@ import { useAuth } from "@/hooks/useAuthContext";
 import {
   getCalendarMonthAnchor,
   getCalendarGridRange,
+  getCalendarWeekRange,
   dateFromDateStr,
   toDateStr,
 } from "@/utils/dashboardAnalytics";
@@ -36,10 +37,27 @@ export function CalendarPage() {
   const [monthAnchor, setMonthAnchor] = useState(() => getCalendarMonthAnchor(todayStr));
   const [selectedDate, setSelectedDate] = useState(() => dateFromDateStr(todayStr));
 
+  type CalendarViewMode = "month" | "week" | "day";
+  const [viewMode, setViewModeState] = useState<CalendarViewMode>(() => {
+    const stored = localStorage.getItem("calendar-view");
+    return stored === "week" || stored === "day" ? stored : "month";
+  });
+  const setViewMode = (mode: CalendarViewMode) => {
+    localStorage.setItem("calendar-view", mode);
+    setViewModeState(mode);
+  };
+
   const { days: calendarDays, startStr: gridStart, endStr: gridEnd } = useMemo(
     () => getCalendarGridRange(monthAnchor),
     [monthAnchor]
   );
+  const weekRange = useMemo(() => getCalendarWeekRange(selectedDate), [selectedDate]);
+
+  // One bounded query covers whichever range the active view shows.
+  const rangeStartStr =
+    viewMode === "month" ? gridStart : viewMode === "week" ? weekRange.startStr : toDateStr(selectedDate);
+  const rangeEndStr =
+    viewMode === "month" ? gridEnd : viewMode === "week" ? weekRange.endStr : toDateStr(selectedDate);
 
   const shiftMonth = (delta: number) => {
     setMonthAnchor((current) => {
@@ -47,6 +65,18 @@ export function CalendarPage() {
       shifted.setUTCMonth(shifted.getUTCMonth() + delta);
       return shifted;
     });
+  };
+
+  const addDays = (date: Date, delta: number) => {
+    const next = new Date(date);
+    next.setUTCDate(next.getUTCDate() + delta);
+    return next;
+  };
+
+  const shiftStep = (delta: number) => {
+    if (viewMode === "month") shiftMonth(delta);
+    else if (viewMode === "week") setSelectedDate((current) => addDays(current, delta * 7));
+    else setSelectedDate((current) => addDays(current, delta));
   };
 
   /*
@@ -61,8 +91,8 @@ export function CalendarPage() {
     error,
     refetch,
   } = useQuery({
-    queryKey: queryKeys.taskList(user?.id, `calendar-${gridStart}-${gridEnd}-${userTimezone}`),
-    queryFn: () => getTasksByDateRange(gridStart, gridEnd),
+    queryKey: queryKeys.taskList(user?.id, `calendar-${rangeStartStr}-${rangeEndStr}-${userTimezone}`),
+    queryFn: () => getTasksByDateRange(rangeStartStr, rangeEndStr),
     staleTime: 30_000,
     enabled: !!user,
   });
@@ -98,7 +128,7 @@ export function CalendarPage() {
     onError: (e) => setMoveError(getActionErrorMessage(e, "Could not move task.")),
   });
 
-  const handleDropOnDate = (e: DragEvent<HTMLButtonElement>, dateStr: string) => {
+  const handleDropOnDate = (e: DragEvent<HTMLElement>, dateStr: string) => {
     e.preventDefault();
     const taskId = e.dataTransfer.getData("text/plain") || draggedTaskId;
     setDropDateStr(null);
@@ -114,6 +144,83 @@ export function CalendarPage() {
     rescheduleMutation.mutate({ task, dateStr });
   };
 
+  const handleTaskDragStart = (e: DragEvent<HTMLElement>, taskId: string) => {
+    setDraggedTaskId(taskId);
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", taskId);
+  };
+
+  const handleTaskDragEnd = () => {
+    setDraggedTaskId(null);
+    setDropDateStr(null);
+  };
+
+  const dayDropProps = (dateStr: string) => ({
+    onDragOver: (e: DragEvent<HTMLElement>) => {
+      if (!draggedTaskId) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      if (dropDateStr !== dateStr) setDropDateStr(dateStr);
+    },
+    onDragLeave: () => {
+      if (dropDateStr === dateStr) setDropDateStr(null);
+    },
+    onDrop: (e: DragEvent<HTMLElement>) => handleDropOnDate(e, dateStr),
+  });
+
+  const renderTaskCard = (task: Task) => (
+    <Link
+      key={task.id}
+      to={`/app/tasks/${task.id}`}
+      draggable
+      title="Drag to another day to reschedule"
+      onDragStart={(e) => handleTaskDragStart(e, task.id)}
+      onDragEnd={handleTaskDragEnd}
+      className={`block p-3 rounded-lg border border-neutral-100 dark:border-neutral-800 hover:border-neutral-200 dark:hover:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800/50 transition-colors cursor-grab ${draggedTaskId === task.id ? "opacity-50" : ""}`}
+    >
+      <div className="flex items-center gap-2 mb-1">
+        <span className={`w-2 h-2 rounded-full ${
+          task.priority === "URGENT" ? "bg-error-600" :
+          task.priority === "HIGH" ? "bg-error-500" :
+          task.priority === "MEDIUM" ? "bg-warning-500" : "bg-success-500"
+        }`} />
+        <span className="text-sm font-medium text-neutral-900 dark:text-neutral-100">{task.title}</span>
+      </div>
+      <p className="text-xs text-neutral-500 dark:text-neutral-400 ml-4">
+        {formatTime(task.start_datetime, userTimezone)} - {formatTime(task.end_datetime, userTimezone)}
+      </p>
+      <span className={`badge mt-1.5 ml-4 ${
+        task.status === "COMPLETED" ? "bg-success-100 text-success-700 dark:bg-success-950 dark:text-success-400" :
+        task.status === "OVERDUE" ? "bg-error-100 text-error-700 dark:bg-error-950 dark:text-error-400" :
+        task.status === "IN_PROGRESS" ? "bg-primary-100 text-primary-700 dark:bg-primary-950 dark:text-primary-400" :
+        task.status === "CANCELLED" ? "bg-neutral-100 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-500" :
+        "bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400"
+      }`}>
+        {task.status.replace("_", " ").toLowerCase()}
+      </span>
+    </Link>
+  );
+
+  const renderSelectedTasksList = () =>
+    selectedTasks.length === 0 ? (
+      <div className="text-center py-8 text-neutral-400">
+        <p className="text-sm">
+          {isLoading
+            ? "Loading tasks..."
+            : isError
+            ? "Tasks could not be loaded"
+            : "No tasks for this date"}
+        </p>
+      </div>
+    ) : (
+      <>
+        <p className="text-xs text-neutral-400 mb-3">
+          Drag a task onto another day to reschedule it.
+        </p>
+        <div className="space-y-3">{selectedTasks.map(renderTaskCard)}</div>
+      </>
+    );
+
   return (
     <div className="max-w-5xl mx-auto space-y-5">
       <div className="flex items-center justify-between flex-wrap gap-4">
@@ -127,35 +234,65 @@ export function CalendarPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* Calendar */}
         <div className="lg:col-span-2 card p-4 sm:p-6">
-          {/* Month navigation */}
-          <div className="flex items-center justify-between mb-4">
+          {/* View switch + period navigation (step unit follows the view) */}
+          <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
             <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">
-              {format(monthAnchor, "MMMM yyyy")}
+              {viewMode === "month"
+                ? format(monthAnchor, "MMMM yyyy")
+                : viewMode === "week"
+                ? `${format(weekRange.days[0], "d MMMM")} – ${format(weekRange.days[6], "d MMMM yyyy")}`
+                : format(selectedDate, "d MMMM yyyy")}
             </h2>
-            <div className="flex gap-1">
-              <button
-                type="button"
-                onClick={() => shiftMonth(-1)}
-                className="p-2 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800"
-                aria-label="Previous month"
+            <div className="flex items-center gap-3 flex-wrap">
+              <div
+                className="flex rounded-lg border border-neutral-200 dark:border-neutral-700 p-0.5"
+                role="group"
+                aria-label="Calendar view"
               >
-                <ChevronLeft size={18} className="text-neutral-600 dark:text-neutral-400" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setMonthAnchor(getCalendarMonthAnchor(todayStr))}
-                className="px-3 py-1.5 text-sm rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-400"
-              >
-                Today
-              </button>
-              <button
-                type="button"
-                onClick={() => shiftMonth(1)}
-                className="p-2 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800"
-                aria-label="Next month"
-              >
-                <ChevronRight size={18} className="text-neutral-600 dark:text-neutral-400" aria-hidden="true" />
-              </button>
+                {(["month", "week", "day"] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setViewMode(mode)}
+                    aria-pressed={viewMode === mode}
+                    className={`px-3 py-1.5 text-sm rounded-md capitalize ${
+                      viewMode === mode
+                        ? "bg-primary-600 text-white"
+                        : "text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                    }`}
+                  >
+                    {mode}
+                  </button>
+                ))}
+              </div>
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  onClick={() => shiftStep(-1)}
+                  className="p-2 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                  aria-label={viewMode === "month" ? "Previous month" : viewMode === "week" ? "Previous week" : "Previous day"}
+                >
+                  <ChevronLeft size={18} className="text-neutral-600 dark:text-neutral-400" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMonthAnchor(getCalendarMonthAnchor(todayStr));
+                    setSelectedDate(dateFromDateStr(todayStr));
+                  }}
+                  className="px-3 py-1.5 text-sm rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-400"
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  onClick={() => shiftStep(1)}
+                  className="p-2 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                  aria-label={viewMode === "month" ? "Next month" : viewMode === "week" ? "Next week" : "Next day"}
+                >
+                  <ChevronRight size={18} className="text-neutral-600 dark:text-neutral-400" aria-hidden="true" />
+                </button>
+              </div>
             </div>
           </div>
 
@@ -200,6 +337,8 @@ export function CalendarPage() {
             </div>
           )}
 
+          {viewMode === "month" && (
+            <>
           {/* Weekday headers */}
           <div className="grid grid-cols-7 mb-2">
             {WEEKDAYS.map((day) => (
@@ -273,9 +412,90 @@ export function CalendarPage() {
               );
             })}
           </div>
+            </>
+          )}
+
+          {viewMode === "week" && (
+            <div className="overflow-x-auto">
+              <div className="min-w-[640px]">
+                <div className="grid grid-cols-7 mb-2">
+                  {WEEKDAYS.map((day) => (
+                    <div key={day} className="text-center text-xs font-medium text-neutral-400 py-2">
+                      {day}
+                    </div>
+                  ))}
+                </div>
+                <div className="grid grid-cols-7 gap-1">
+                  {weekRange.days.map((day) => {
+                    const dateStr = toDateStr(day);
+                    const dayTasks = tasksByDate[dateStr] ?? [];
+                    const isToday = dateStr === todayStr;
+                    const isSelected = dateStr === toDateStr(selectedDate);
+                    return (
+                      <div
+                        key={dateStr}
+                        {...dayDropProps(dateStr)}
+                        className={`min-h-[180px] rounded-lg border p-1.5 flex flex-col ${
+                          isSelected
+                            ? "border-primary-500 bg-primary-50 dark:bg-primary-950"
+                            : isToday
+                            ? "border-primary-300 dark:border-primary-700 bg-primary-50/30 dark:bg-primary-950/30"
+                            : "border-neutral-100 dark:border-neutral-800"
+                        } ${dropDateStr === dateStr ? "ring-2 ring-primary-500" : ""}`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setSelectedDate(day)}
+                          aria-label={getDayCellLabel(day, dayTasks.length, (d) => format(d, "d MMMM yyyy"))}
+                          aria-pressed={isSelected}
+                          className="text-left mb-1"
+                        >
+                          <span className="block text-[10px] font-medium text-neutral-400">
+                            {WEEKDAYS[day.getUTCDay()]}
+                          </span>
+                          <span className={`text-sm font-medium ${isToday ? "text-primary-600 dark:text-primary-400" : "text-neutral-700 dark:text-neutral-300"}`}>
+                            {format(day, "d")}
+                          </span>
+                        </button>
+                        <div className="space-y-1 overflow-y-auto">
+                          {dayTasks.map((task) => (
+                            <Link
+                              key={task.id}
+                              to={`/app/tasks/${task.id}`}
+                              draggable
+                              title="Drag to another day to reschedule"
+                              onDragStart={(e) => handleTaskDragStart(e, task.id)}
+                              onDragEnd={handleTaskDragEnd}
+                              className={`block text-[11px] px-1.5 py-1 rounded truncate cursor-grab ${
+                                task.priority === "URGENT"
+                                  ? "bg-error-200 text-error-800 dark:bg-error-900 dark:text-error-300 font-semibold"
+                                  : task.priority === "HIGH"
+                                  ? "bg-error-100 text-error-700 dark:bg-error-950 dark:text-error-400"
+                                  : task.priority === "MEDIUM"
+                                  ? "bg-warning-100 text-warning-700 dark:bg-warning-950 dark:text-warning-400"
+                                  : "bg-success-100 text-success-700 dark:bg-success-950 dark:text-success-400"
+                              } ${draggedTaskId === task.id ? "opacity-50" : ""}`}
+                            >
+                              {task.title} · {formatTime(task.start_datetime, userTimezone)}
+                            </Link>
+                          ))}
+                          {dayTasks.length === 0 && (
+                            <p className="text-[10px] text-neutral-400 px-1 pt-1">No tasks</p>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {viewMode === "day" && renderSelectedTasksList()}
         </div>
 
-        {/* Selected date tasks */}
+        {/* Selected date tasks (hidden in Day view, which shows the same list) */}
+        {viewMode !== "day" && (
         <div className="card p-4 sm:p-6">
           <h2 className="font-semibold text-neutral-900 dark:text-neutral-100 mb-1">
             {format(selectedDate, "d MMMM yyyy")}
@@ -283,66 +503,9 @@ export function CalendarPage() {
           <p className="text-xs text-neutral-400 mb-4">
             {selectedTasks.length} task{selectedTasks.length !== 1 ? "s" : ""}
           </p>
-          {selectedTasks.length > 0 && (
-            <p className="text-xs text-neutral-400 mb-3 -mt-3">
-              Drag a task onto another day to reschedule it.
-            </p>
-          )}
-
-          {selectedTasks.length === 0 ? (
-            <div className="text-center py-8 text-neutral-400">
-              <p className="text-sm">
-                {isLoading
-                  ? "Loading tasks..."
-                  : isError
-                  ? "Tasks could not be loaded"
-                  : "No tasks for this date"}
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {selectedTasks.map((task) => (
-                <Link
-                  key={task.id}
-                  to={`/app/tasks/${task.id}`}
-                  draggable
-                  title="Drag to another day to reschedule"
-                  onDragStart={(e) => {
-                    setDraggedTaskId(task.id);
-                    e.dataTransfer.effectAllowed = "move";
-                    e.dataTransfer.setData("text/plain", task.id);
-                  }}
-                  onDragEnd={() => {
-                    setDraggedTaskId(null);
-                    setDropDateStr(null);
-                  }}
-                  className={`block p-3 rounded-lg border border-neutral-100 dark:border-neutral-800 hover:border-neutral-200 dark:hover:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800/50 transition-colors cursor-grab ${draggedTaskId === task.id ? "opacity-50" : ""}`}
-                >
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className={`w-2 h-2 rounded-full ${
-                      task.priority === "URGENT" ? "bg-error-600" :
-                      task.priority === "HIGH" ? "bg-error-500" :
-                      task.priority === "MEDIUM" ? "bg-warning-500" : "bg-success-500"
-                    }`} />
-                    <span className="text-sm font-medium text-neutral-900 dark:text-neutral-100">{task.title}</span>
-                  </div>
-                  <p className="text-xs text-neutral-500 dark:text-neutral-400 ml-4">
-                    {formatTime(task.start_datetime, userTimezone)} - {formatTime(task.end_datetime, userTimezone)}
-                  </p>
-                  <span className={`badge mt-1.5 ml-4 ${
-                    task.status === "COMPLETED" ? "bg-success-100 text-success-700 dark:bg-success-950 dark:text-success-400" :
-                    task.status === "OVERDUE" ? "bg-error-100 text-error-700 dark:bg-error-950 dark:text-error-400" :
-                    task.status === "IN_PROGRESS" ? "bg-primary-100 text-primary-700 dark:bg-primary-950 dark:text-primary-400" :
-                    task.status === "CANCELLED" ? "bg-neutral-100 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-500" :
-                    "bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400"
-                  }`}>
-                    {task.status.replace("_", " ").toLowerCase()}
-                  </span>
-                </Link>
-              ))}
-            </div>
-          )}
+          {renderSelectedTasksList()}
         </div>
+        )}
       </div>
     </div>
   );
