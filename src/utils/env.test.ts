@@ -78,6 +78,20 @@ describe("readSupabaseEnv", () => {
     if (!result.ok) expect(result.code).toBe("malformed_url");
   });
 
+  it("accepts http for loopback hosts (local Supabase stack)", () => {
+    for (const url of [
+      "http://localhost:54321",
+      "http://127.0.0.1:54321",
+      "http://[::1]:54321",
+    ]) {
+      const result = readSupabaseEnv({
+        VITE_SUPABASE_URL: url,
+        VITE_SUPABASE_ANON_KEY: VALID_KEY,
+      });
+      expect(result.ok).toBe(true);
+    }
+  });
+
   it("rejects a key that is not shaped like a publishable key", () => {
     const result = readSupabaseEnv({
       VITE_SUPABASE_URL: VALID_URL,
