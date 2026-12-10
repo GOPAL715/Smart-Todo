@@ -173,9 +173,10 @@ authenticated screens still need the Vercel preview smoke test.
   types; served on the local stack (Edge Runtime 1.80.0) it returned
   `200 {"processed":0,…}` for a service-role bearer and `401` for an
   anon-only call and for a wrong scheduler token (the Vault-token lookup
-  path included). **Still required:** redeploy to the hosted project
-  (`supabase functions deploy process-reminders`) — that needs project
-  credentials, so it remains a manual step.
+  path included). Deployed to the hosted production project on
+  2026-12-10 (`supabase functions deploy process-reminders --yes`):
+  function version 8, `ACTIVE`, `verify_jwt: true`; an unauthenticated
+  probe returns 401 from the gateway JWT check as expected.
 - Supabase CLI pin in CI (`SUPABASE_CLI_VERSION`) and the RUNBOOK updated
   2.117.0 → 3.5.0. CLI 3 was verified end-to-end locally before bumping:
   disposable stack started, all 26 migrations applied via `db reset`,
@@ -188,11 +189,12 @@ authenticated screens still need the Vercel preview smoke test.
 
 ## Upgrade programme status
 
-All planned phases are implemented locally on `chore/upgrade-phase-1`
-(uncommitted): Phase 1 (within-major updates), Phase 2 (Vite 8 / Vitest 5 /
-ESLint 10 / PWA 2, Node 22 CI), Phase 3a (React 19, lucide 1.x), Phase 3b
-(Tailwind 4), and Phase 4 (Edge Function pin, CLI 3.5.0). Deliberately held:
-TypeScript 7 (`typescript-eslint` requires `<6.1`) and `@types/node` 22
-(matches the CI Node 22 line). Remaining before production: commit/push
-(optionally split by phase), CI on Node 22, Vercel preview smoke test,
-Edge Function redeploy, and arming the health-monitor secret.
+All planned phases are committed on `chore/upgrade-phase-1` (one commit per
+phase, plus a test-timeout fix): Phase 1 (within-major updates), Phase 2
+(Vite 8 / Vitest 5 / ESLint 10 / PWA 2, Node 22 CI), Phase 3a (React 19,
+lucide 1.x), Phase 3b (Tailwind 4), and Phase 4 (Edge Function pin, CLI
+3.5.0). The updated Edge Function is deployed to production. Deliberately
+held: TypeScript 7 (`typescript-eslint` requires `<6.1`) and `@types/node`
+22 (matches the CI Node 22 line). Remaining before production: open the PR
+(branch is pushed), CI on Node 22, Vercel preview smoke test, and arming
+the health-monitor secret.
