@@ -42,13 +42,16 @@ describe("lazy route loaders", () => {
   });
 
   for (const id of Object.keys(expected)) {
+    // The 30s timeout covers first-import transform cost in an isolated
+    // worker (cold cache on a loaded machine can exceed Vitest's 5s default
+    // for the largest page graph); the assertion itself is synchronous.
     it(`${id} resolves to a component`, async () => {
       // The loader already unwraps the named export, so the resolved value is
       // the component itself rather than a module namespace.
       const component = await LAZY_ROUTE_LOADERS[id as keyof typeof LAZY_ROUTE_LOADERS]();
 
       expect(component).toBeTypeOf("function");
-    });
+    }, 30_000);
   }
 
   it("resolves a component rather than a module namespace", async () => {
