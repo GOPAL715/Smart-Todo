@@ -1,6 +1,7 @@
-import { useState, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { getTasksByDateRange, groupTasksByDate } from "@/services/taskService";
+import { useState, useMemo, type DragEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { getTasksByDateRange, groupTasksByDate, updateTask } from "@/services/taskService";
+import type { Task } from "@/types";
 import { queryKeys } from "@/services/queryKeys";
 import { useUserTimezone } from "@/hooks/useUserTimezone";
 import { useAuth } from "@/hooks/useAuthContext";
@@ -14,6 +15,7 @@ import { format, isSameMonth, formatTime, localDateStr } from "@/utils/dateTime"
 import { Link } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Plus, AlertTriangle, RotateCw } from "lucide-react";
 import { getServiceErrorMessage } from "@/utils/serviceErrors";
+import { getActionErrorMessage } from "@/utils/appError";
 import { getDayCellLabel } from "@/utils/notificationPanel";
 import { RETRY_LABEL } from "@/utils/retryControl";
 
@@ -70,6 +72,47 @@ export function CalendarPage() {
   const selectedTasks = tasksByDate[toDateStr(selectedDate)] ?? [];
 
   const loadErrorMessage = isError ? getServiceErrorMessage(error) : "";
+
+  // Drag-to-reschedule: tasks in the selected-day list are draggable onto
+  // day cells. The schedule tuple (date + existing wall-clock times in the
+  // user's zone) goes through updateTask, so reminders rebuild via the
+  // existing database trigger. Completed/cancelled tasks are refused here
+  // with an explanation instead of silently failing.
+  const queryClient = useQueryClient();
+  const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+  const [dropDateStr, setDropDateStr] = useState<string | null>(null);
+  const [moveError, setMoveError] = useState("");
+
+  const rescheduleMutation = useMutation({
+    mutationFn: ({ task, dateStr }: { task: Task; dateStr: string }) =>
+      updateTask(task.id, {
+        taskDate: dateStr,
+        startTime: task.start_time,
+        endTime: task.end_time,
+        timezone: userTimezone,
+      }),
+    onSuccess: (_data, vars) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.taskRoot() });
+      setSelectedDate(dateFromDateStr(vars.dateStr));
+    },
+    onError: (e) => setMoveError(getActionErrorMessage(e, "Could not move task.")),
+  });
+
+  const handleDropOnDate = (e: DragEvent<HTMLButtonElement>, dateStr: string) => {
+    e.preventDefault();
+    const taskId = e.dataTransfer.getData("text/plain") || draggedTaskId;
+    setDropDateStr(null);
+    setDraggedTaskId(null);
+    if (!taskId) return;
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task || task.task_date === dateStr) return;
+    if (task.status === "COMPLETED" || task.status === "CANCELLED") {
+      setMoveError("Completed or cancelled tasks can't be rescheduled.");
+      return;
+    }
+    setMoveError("");
+    rescheduleMutation.mutate({ task, dateStr });
+  };
 
   return (
     <div className="max-w-5xl mx-auto space-y-5">
@@ -148,6 +191,15 @@ export function CalendarPage() {
             </div>
           )}
 
+          {moveError && (
+            <div
+              role="alert"
+              className="mb-3 rounded-lg bg-error-50 dark:bg-error-950 border border-error-200 dark:border-error-800 px-4 py-3 text-sm text-error-700 dark:text-error-400"
+            >
+              {moveError}
+            </div>
+          )}
+
           {/* Weekday headers */}
           <div className="grid grid-cols-7 mb-2">
             {WEEKDAYS.map((day) => (
@@ -175,7 +227,17 @@ export function CalendarPage() {
                   onClick={() => setSelectedDate(day)}
                   aria-label={getDayCellLabel(day, dayTasks.length, (d) => format(d, "d MMMM yyyy"))}
                   aria-pressed={isSelected}
-                  className={`min-h-[60px] sm:min-h-[80px] p-1.5 rounded-lg border transition-all text-left ${
+                  onDragOver={(e) => {
+                    if (!draggedTaskId) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    if (dropDateStr !== dateStr) setDropDateStr(dateStr);
+                  }}
+                  onDragLeave={() => {
+                    if (dropDateStr === dateStr) setDropDateStr(null);
+                  }}
+                  onDrop={(e) => handleDropOnDate(e, dateStr)}
+                  className={`min-h-[60px] sm:min-h-[80px] p-1.5 rounded-lg border transition-all text-left ${dropDateStr === dateStr ? "ring-2 ring-primary-500 " : ""}${
                     isSelected
                       ? "border-primary-500 bg-primary-50 dark:bg-primary-950"
                       : isToday
@@ -221,6 +283,11 @@ export function CalendarPage() {
           <p className="text-xs text-neutral-400 mb-4">
             {selectedTasks.length} task{selectedTasks.length !== 1 ? "s" : ""}
           </p>
+          {selectedTasks.length > 0 && (
+            <p className="text-xs text-neutral-400 mb-3 -mt-3">
+              Drag a task onto another day to reschedule it.
+            </p>
+          )}
 
           {selectedTasks.length === 0 ? (
             <div className="text-center py-8 text-neutral-400">
@@ -238,7 +305,18 @@ export function CalendarPage() {
                 <Link
                   key={task.id}
                   to={`/app/tasks/${task.id}`}
-                  className="block p-3 rounded-lg border border-neutral-100 dark:border-neutral-800 hover:border-neutral-200 dark:hover:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800/50 transition-colors"
+                  draggable
+                  title="Drag to another day to reschedule"
+                  onDragStart={(e) => {
+                    setDraggedTaskId(task.id);
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData("text/plain", task.id);
+                  }}
+                  onDragEnd={() => {
+                    setDraggedTaskId(null);
+                    setDropDateStr(null);
+                  }}
+                  className={`block p-3 rounded-lg border border-neutral-100 dark:border-neutral-800 hover:border-neutral-200 dark:hover:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800/50 transition-colors cursor-grab ${draggedTaskId === task.id ? "opacity-50" : ""}`}
                 >
                   <div className="flex items-center gap-2 mb-1">
                     <span className={`w-2 h-2 rounded-full ${
