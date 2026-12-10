@@ -281,6 +281,26 @@ leaked-password protection and set `password_min_length = 10` in the
 dashboard under Authentication → Providers → Email. The advisors
 `auth_leaked_password_protection` WARN clears once done.
 
+## Email reminders (opt-in, provider-gated)
+
+- Migration 030: `profiles.email_notifications` (default false) with the
+  explicit column UPDATE grant this schema requires — without it the
+  preference write fails 403 through PostgREST (same class as the
+  skip_generates_next grant in 028). pgTAP suite: 3 assertions.
+- Frontend: Settings → Notifications gains an Email reminders toggle,
+  persisted through profileService/useAuth exactly like timezone, so the
+  in-memory profile and the database cannot disagree.
+- Edge: `email.ts` builds an escaped per-user digest (subject, HTML,
+  text) and posts to Resend with an injected fetch — 8 Vitest assertions.
+  `fanOutPush` now runs both channels off one fresh-notification select:
+  push (if VAPID configured) and email digests to opted-in profiles (if
+  RESEND_API_KEY/RESEND_FROM configured), then stamps once. Verified in
+  the real Edge Runtime locally: 200, digest attempted against Resend
+  with a fake key (rejected + logged, tick unaffected), stamp written.
+- Activation requires the project owner to provision Resend (API key +
+  verified sending domain) and set the two Edge Function secrets, then
+  deploy the function after applying migration 030 to production.
+
 ## Upgrade programme status
 
 All planned phases are committed on `chore/upgrade-phase-1` (one commit per
