@@ -12,7 +12,7 @@ during, and after each one, and the day is viewable on a calendar in your own ti
 - **User Authentication** — Sign up, login, logout, and password reset via emailed recovery link
 - **Task Management** — Full CRUD: create, view, edit, delete, start, complete, cancel tasks
 - **Pagination** — Task list and notification centre load a page at a time with a visible "showing X of Y" total and Load more, so a large account never silently stops at a row cap
-- **Recurring Tasks** — Daily, weekly or monthly tasks; the next occurrence is generated automatically on the server, with its own reminders, when the current one ends
+- **Recurring Tasks** — Daily, weekly or monthly tasks; the next occurrence is generated automatically on the server, with its own reminders, when the current one ends. A single occurrence can be skipped from its detail page ("Skip occurrence", migration 028) without cancelling the whole series; "Cancel series" ends it for good
 - **Task Sharing** — Share a task with another user by email, as view-only or can-edit; the recipient sees it in their lists and is notified once
 - **Smart Reminders** — Configurable reminders (1 day, 2 hours, 1 hour, 30 min, 15 min, 10 min, 5 min, at start)
 - **Automatic Status Transitions** — PENDING → IN_PROGRESS → COMPLETED / OVERDUE
