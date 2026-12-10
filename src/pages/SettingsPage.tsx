@@ -206,7 +206,13 @@ export function SettingsPage() {
           />
         </div>
 
-        <div className="max-h-72 overflow-y-auto rounded-lg border border-neutral-200 dark:border-neutral-700 divide-y divide-neutral-100 dark:divide-neutral-800">
+        {/*
+          * Rows are a fixed 3.75rem tall (see the row button below), so the
+          * container's max-height fits exactly five whole rows plus its own
+          * 1px top/bottom borders. The previous max-h-72 (18rem) showed four
+          * rows and sliced the fifth mid-text at the container edge.
+          */}
+        <div className="max-h-[calc(5*3.75rem_+_2px)] overflow-y-auto rounded-lg border border-neutral-200 dark:border-neutral-700 divide-y divide-neutral-100 dark:divide-neutral-800">
           {zones.length === 0 ? (
             <p className="p-4 text-sm text-neutral-400">No timezones match your search.</p>
           ) : (
@@ -218,7 +224,7 @@ export function SettingsPage() {
                   type="button"
                   onClick={() => setSelected(tz)}
                   aria-pressed={isCurrent}
-                  className={`w-full flex items-center justify-between gap-3 px-4 py-3 text-left transition-colors ${
+                  className={`w-full h-[3.75rem] flex items-center justify-between gap-3 px-4 text-left transition-colors ${
                     isCurrent
                       ? "bg-primary-50 dark:bg-primary-950"
                       : "hover:bg-neutral-50 dark:hover:bg-neutral-800"
