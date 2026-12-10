@@ -122,10 +122,49 @@ No application source changes were required. Validation (local, Node 24):
 `npm outdated` now lists only Tailwind 4 (Phase 3b), held `typescript` 7,
 and held `@types/node` 22.
 
+## Phase 3b — Tailwind 4 (completed locally, same branch)
+
+| Package | Before | After (Phase 3b) | Notes |
+|---|---:|---:|---|
+| `tailwindcss` | 3.4.19 | 4.3.5 | CSS-first configuration |
+| `@tailwindcss/postcss` | — | 4.3.5 (new) | Replaces the v3 PostCSS plugin |
+| `autoprefixer` | 10.7.1 | removed | v4 handles vendor prefixing internally |
+| `postcss` | 8.5.34 | 8.5.34 | Unchanged |
+
+Migration details:
+
+- `tailwind.config.js` deleted; the palette (all 62 hex values verified
+  identical), `--font-sans` (Inter first), and the four `--animate-*` tokens
+  with their `@keyframes` now live in `@theme` in `src/index.css`.
+- Class-based dark mode preserved via
+  `@custom-variant dark (&:where(.dark, .dark *))` (v4 defaults to the
+  media query).
+- v4's changed default border color (gray-200 → currentColor) is restored
+  to the v3 `#e5e7eb` in the base layer, so bare `border` utilities render
+  as before; explicit border colors still win (utilities layer).
+- The shared `.btn` base became a `@utility btn`, because v4's `@apply`
+  cannot reference component-layer classes and the markup uses
+  `btn-primary`/`btn-secondary`/`btn-danger`/`btn-ghost` without `btn`.
+  All other component classes (`.input`, `.card`, `.badge`, `.label`) are
+  unchanged. The `color-scheme`/`html.dark` picker rules are byte-identical.
+
+CSS bundle grew slightly under v4 (36.7 KB → 44.3 KB minified), as expected
+from v4's `@property` registrations.
+
+Validation (local, Node 24): `npm ci`, `npm run typecheck`, `npm run lint`,
+and `npm test` (**642/642**, including `themeColorScheme.test.ts` against the
+new stylesheet) pass; `npm run build` passes. The generated CSS was checked
+for `.btn-primary` (inlined utility styles incl. `display:inline-flex`),
+`animate-fade-in`/`animate-slide-down` + keyframes, dark-variant selectors,
+arbitrary values (`max-h-[70vh]`), and the `color-scheme` rules. A browser
+smoke test against the dev server confirmed both themes compute correctly
+(body `rgb(248,250,252)` light / `rgb(2,6,23)` dark, `color-scheme`
+light/dark following the `.dark` class, Inter font, no console errors);
+the local `.env` holds placeholder Supabase values, so the login form itself
+sits behind the app's "Setup required" notice in this environment — the
+authenticated screens still need the Vercel preview smoke test.
+
 ## Remaining phases
-- **Phase 3b — Tailwind 4:** CSS-first config (`@theme`, `@custom-variant`
-  for `darkMode: 'class'`, `@tailwindcss/postcss`). Highest visual risk;
-  staying on Tailwind 3.4.19 is also viable.
 - **Phase 4 — backend:** bump the pinned `@supabase/supabase-js@2.57.4` in
   `supabase/functions/process-reminders/index.ts` to 2.120.0 to match the
   frontend, redeploy the Edge Function, and re-run pgTAP/health checks.
