@@ -104,6 +104,80 @@ test("skip a recurring occurrence from task detail", async ({ page }) => {
   await expect(page.getByText(title)).toHaveCount(0);
 });
 
+test("reorder subtasks with the move buttons", async ({ page }) => {
+  await signUp(page, uniqueEmail());
+
+  const title = `Reorder check ${Date.now()}`;
+  await page.getByRole("link", { name: /New Task/ }).first().click();
+  await page.waitForURL("**/app/tasks/new");
+  await page.getByLabel("Title", { exact: true }).fill(title);
+  await page.getByRole("button", { name: /Create Task/ }).click();
+  await expect(page.getByText(title).first()).toBeVisible({ timeout: 20_000 });
+
+  await page.goto("/app/tasks");
+  await page.getByText(title).first().click();
+
+  const subtaskInput = page.getByPlaceholder("Add subtask...");
+  await subtaskInput.fill("Alpha subtask");
+  await subtaskInput.press("Enter");
+  await expect(page.getByText("Alpha subtask")).toBeVisible();
+  await subtaskInput.fill("Beta subtask");
+  await subtaskInput.press("Enter");
+  await expect(page.getByText("Beta subtask")).toBeVisible();
+
+  await page.getByRole("button", { name: 'Move "Alpha subtask" down' }).click();
+  await expect
+    .poll(async () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll("div.space-y-2 > div")].map((el) => el.textContent ?? ""),
+      ),
+    )
+    .toEqual([
+      expect.stringContaining("Beta subtask"),
+      expect.stringContaining("Alpha subtask"),
+    ]);
+});
+
+test("drag a task to another calendar day reschedules it", async ({ page }) => {
+  await signUp(page, uniqueEmail());
+
+  const title = `Drag target ${Date.now()}`;
+  await page.getByRole("link", { name: /New Task/ }).first().click();
+  await page.waitForURL("**/app/tasks/new");
+  await page.getByLabel("Title", { exact: true }).fill(title);
+  await page.getByRole("button", { name: /Create Task/ }).click();
+  await expect(page.getByText(title).first()).toBeVisible({ timeout: 20_000 });
+
+  await page.goto("/app/calendar");
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const tomorrowLabel = `${tomorrow.getDate()} ${tomorrow.toLocaleString("en-US", { month: "long" })} ${tomorrow.getFullYear()}`;
+
+  await page.evaluate(
+    ({ taskTitle, label }) => {
+      const source = [...document.querySelectorAll('a[draggable="true"]')].find((a) =>
+        a.textContent?.includes(taskTitle),
+      );
+      const target = [...document.querySelectorAll("button")].find((b) =>
+        b.getAttribute("aria-label")?.startsWith(label),
+      );
+      if (!source || !target) throw new Error("drag source or drop target not found");
+      const dataTransfer = new DataTransfer();
+      source.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer }));
+      target.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer }));
+      target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+      source.dispatchEvent(new DragEvent("dragend", { bubbles: true, cancelable: true, dataTransfer }));
+    },
+    { taskTitle: title, label: tomorrowLabel },
+  );
+
+  // The drop jumps selection to the target day, where the task now lists.
+  await expect(page.getByRole("heading", { name: tomorrowLabel })).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(page.getByText(title).first()).toBeVisible({ timeout: 20_000 });
+});
+
 test("production service worker registers (push-capable build)", async ({ page }) => {
   await page.goto("/login");
   const scriptUrl = await page.evaluate(async () => {
