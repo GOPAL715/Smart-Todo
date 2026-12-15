@@ -12,7 +12,10 @@ import { defineConfig, devices } from "@playwright/test";
  * Workers are pinned to 1: every test signs up its own throwaway user, and
  * serial execution keeps local runs deterministic on loaded machines.
  */
-const supabaseUrl = process.env.E2E_SUPABASE_URL ?? "http://127.0.0.1:54321";
+// Fallback only for local runs: must match `api.port` in
+// supabase/config.toml (24321 — kept below the ephemeral range; see the
+// comment there). CI always sets E2E_SUPABASE_URL from `supabase status`.
+const supabaseUrl = process.env.E2E_SUPABASE_URL ?? "http://127.0.0.1:24321";
 const supabaseAnonKey = process.env.E2E_SUPABASE_ANON_KEY ?? "";
 
 export default defineConfig({
