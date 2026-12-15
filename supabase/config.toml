@@ -3,5 +3,40 @@
 # minimal file alone — it would reset remote auth settings (site URL,
 # redirect allowlist, email confirmations) to defaults. To change remote
 # config: `supabase config pull` first, edit the pulled file, then push.
+#
+# Local host ports are pinned below 32768 on purpose. Supabase's defaults
+# (54321-54329) sit inside Linux's ephemeral source-port range
+# (32768-60999): on GitHub's runners an unrelated outbound connection can
+# already hold e.g. 54322 (as its source port) before `supabase start`
+# runs, so Docker dies with "failed to bind host port ... address
+# already in use" on every retry — the holder is not a Supabase
+# container, so `supabase stop` cannot free it. Ports below 32768 are
+# never handed out as ephemeral source ports, so the collision cannot
+# occur. If you change a port here, keep the consumers in sync
+# (playwright.config.ts fallback URL; CI reads the rest from
+# `supabase status`).
+
+[api]
+port = 24321
+
+[db]
+port = 24322
+shadow_port = 24320
+
+[db.pooler]
+# Disabled by default; pinned so enabling it later cannot collide either.
+port = 24329
+
+[studio]
+port = 24323
+
+[local_smtp]
+port = 24324
+smtp_port = 24325
+pop3_port = 24326
+
+[analytics]
+port = 24327
+
 [functions.process-reminders]
 verify_jwt = true
